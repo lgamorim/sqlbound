@@ -27,6 +27,10 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
+          # global.json selects the SDK that builds everything. 8.0.x is
+          # installed beside it only for its runtime: the test projects target
+          # every claimed TFM, and `dotnet test` runs the net8.0 build on .NET 8.
+          dotnet-version: 8.0.x
           global-json-file: global.json
 
       - name: Restore
