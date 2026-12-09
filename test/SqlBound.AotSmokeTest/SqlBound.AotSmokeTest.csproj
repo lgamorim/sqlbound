@@ -2,8 +2,6 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFrameworks />
-    <TargetFramework>net10.0</TargetFramework>
     <!--
       Native AOT proof for SqlBound and its generated code: CI publishes this app with the AOT
       toolchain and executes the native binary. Not an xunit project — the exit code is the test.

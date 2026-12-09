@@ -1,10 +1,12 @@
 name: CI
 
 on:
+  # Feature branches run CI through `pull_request` only. Triggering on their
+  # pushes as well ran every job twice per PR commit under the same required
+  # check names; a branch with no open pull request gets no CI run.
   push:
     branches:
       - master
-      - 'feature/**'
   pull_request:
     branches:
       - master
@@ -27,6 +29,10 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
+          # global.json selects the SDK that builds everything. 8.0.x is
+          # installed beside it only for its runtime: the test projects target
+          # every claimed TFM, and `dotnet test` runs the net8.0 build on .NET 8.
+          dotnet-version: 8.0.x
           global-json-file: global.json
 
       - name: Restore
@@ -72,12 +78,24 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup .NET
+        # No .NET 8 install here: the SDK restores each TFM's ILCompiler and
+        # runtime pack from NuGet, and a native binary needs no runtime.
         uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
-      - name: Publish Native AOT smoke test
-        run: dotnet publish test/SqlBound.AotSmokeTest --configuration Release --runtime linux-x64
+      # Native AOT is claimed for every TFM the packages ship, and each TFM
+      # compiles with its own ILCompiler, so each gets its own proof. They run
+      # as steps of one job rather than a matrix so the job keeps the single
+      # `aot-smoke-test` check name the default-branch ruleset requires.
+      - name: Publish Native AOT smoke test (net8.0)
+        run: dotnet publish test/SqlBound.AotSmokeTest --configuration Release --framework net8.0 --runtime linux-x64
 
-      - name: Run Native AOT smoke test
+      - name: Run Native AOT smoke test (net8.0)
+        run: ./test/SqlBound.AotSmokeTest/bin/Release/net8.0/linux-x64/publish/SqlBound.AotSmokeTest
+
+      - name: Publish Native AOT smoke test (net10.0)
+        run: dotnet publish test/SqlBound.AotSmokeTest --configuration Release --framework net10.0 --runtime linux-x64
+
+      - name: Run Native AOT smoke test (net10.0)
         run: ./test/SqlBound.AotSmokeTest/bin/Release/net10.0/linux-x64/publish/SqlBound.AotSmokeTest

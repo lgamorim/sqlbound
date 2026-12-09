@@ -32,6 +32,9 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
+          # 8.0.x is installed only for its runtime, so the tests that gate
+          # the release also run the net8.0 build on .NET 8 (see ci.yml).
+          dotnet-version: 8.0.x
           global-json-file: global.json
 
       - name: Restore
