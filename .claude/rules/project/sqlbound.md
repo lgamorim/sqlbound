@@ -48,6 +48,22 @@ rule go upstream to `claude-rules` first and are then re-synced.
 - Generator output is snapshot-tested with the Roslyn testing SDK.
 - Benchmarks compare against Dapper and raw ADO.NET (the `bench/` layout and
   CI policy come from the shared benchmarks overlay).
+- No project under `test/` sets a target framework of its own: each inherits
+  `TargetFrameworks` from the root `Directory.Build.props`, so unit tests,
+  integration tests, and `SqlBound.AotSmokeTest` all run against the build
+  for every claimed TFM and follow the claims when the maintainer changes
+  them. CI installs the runtime of each claimed TFM beside the `global.json`
+  SDK, and its `aot-smoke-test` job publishes and runs once per claimed TFM.
+- The `netstandard2.0` build of `SqlBound.Generators` names no runtime. The
+  maintainer names `net8.0` and `net10.0` as its test TFMs: the generator
+  package claims neither, and a test project's reference to it resolves to
+  the `netstandard2.0` build under both. They coincide with the TFMs the
+  other packages claim today, so the inherited `TargetFrameworks` covers
+  them; a change to those claims asks the maintainer which test TFMs the
+  generator keeps.
+- `SqlBound.Cli` claims `net8.0` alone: a dotnet tool ships one TFM and
+  relies on `RollForward=Major`. Its test projects target `net10.0` besides,
+  so the rolled-forward tool stays tested on the newer runtime.
 
 ## Architecture
 
