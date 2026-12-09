@@ -1,12 +1,17 @@
 # SqlBound — project-specific rules
 
-Rules that apply only to this repository, composed on top of the shared
-`library-team` profile. Shared modules under `core/`, `archetype/`, and
-`overlays/`, plus the profile manifest under `profiles/`, are copied
-verbatim from the `claude-rules` repo and must stay byte-identical so
-`tools/sync.ps1 -Check` audits cleanly — never edit them here.
-Sqlbound-specific conventions land in this file; corrections to a shared
-rule go upstream to `claude-rules` first and are then re-synced.
+Rules that apply only to this repository, on top of the shared set: the
+modules of the `library-team` profile plus the
+`workflow-agent-review-team` overlay. Shared modules under `core/`,
+`archetype/`, and `overlays/` are copied verbatim from the `claude-rules`
+repo and must stay identical to their source so `tools/sync.ps1 -Check`
+audits cleanly — never edit them here. The set is a composition, so no
+profile manifest is copied; `.claude/rules/.sync-source` records it.
+Re-sync with `-Profile library-team -Add workflow-agent-review-team`: the
+flags describe the whole set, and a sync that leaves `-Add` out deletes
+the overlay. Sqlbound-specific conventions land in this file; corrections
+to a shared rule go upstream to `claude-rules` first and are then
+re-synced.
 
 ## Workflow — milestones, phases, versioning
 

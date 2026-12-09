@@ -37,9 +37,19 @@ Work proceeds milestone by milestone (M1–M16) across six phases: Bedrock (skel
 
 ## Conventions
 
-Shared rules come from the `library-team` profile of the `claude-rules` repo,
-copied in with its `tools/sync.ps1` (audit drift with `-Check`); sqlbound-only
-conventions live in the project file.
+Shared rules come from the `claude-rules` repo: the modules of its
+`library-team` profile plus the `workflow-agent-review-team` overlay, copied in
+with its `tools/sync.ps1` (audit drift with `-Check`). The added overlay makes
+the set a composition no profile describes, so the modules are imported
+directly; sqlbound-only conventions live in the project file.
 
-@.claude/rules/profiles/library-team.md
+@.claude/rules/core/coding-standards.md
+@.claude/rules/core/design-principles.md
+@.claude/rules/core/architecture.md
+@.claude/rules/core/testing-philosophy.md
+@.claude/rules/core/workflow-core.md
+@.claude/rules/overlays/workflow-team.md
+@.claude/rules/archetype/library.md
+@.claude/rules/overlays/benchmarks.md
+@.claude/rules/overlays/workflow-agent-review-team.md
 @.claude/rules/project/sqlbound.md
