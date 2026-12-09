@@ -11,6 +11,17 @@
   </PropertyGroup>
 
   <!--
+    NuGet audit covers transitive packages in every project. The SDK's default is "all" only for
+    a project that targets net10.0 or later and "direct" otherwise, which leaves out SqlBound.Cli:
+    it targets net8.0 alone, yet as a dotnet tool it ships its whole dependency closure. With
+    TreatWarningsAsErrors above, an advisory on any package in a project's graph fails that
+    project's own restore instead of surfacing only through a sibling that happens to multi-target.
+  -->
+  <PropertyGroup Label="NuGet audit">
+    <NuGetAuditMode>all</NuGetAuditMode>
+  </PropertyGroup>
+
+  <!--
     Strong-naming is a one-way, identity-level decision fixed at 1.0: a strong-named consumer
     cannot reference an unsigned assembly, and every data-access peer (EF Core, Dapper, Npgsql,
     Microsoft.Data.*) is signed. Every project shares one committed key (the key is not a secret;
