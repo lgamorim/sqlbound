@@ -1,10 +1,12 @@
 name: CI
 
 on:
+  # Feature branches run CI through `pull_request` only. Triggering on their
+  # pushes as well ran every job twice per PR commit under the same required
+  # check names; a branch with no open pull request gets no CI run.
   push:
     branches:
       - master
-      - 'feature/**'
   pull_request:
     branches:
       - master
