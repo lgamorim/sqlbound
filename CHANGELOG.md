@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `SqlBound.SqlServer` now depends on `Microsoft.Data.SqlClient` 7.0.4 (was
+  7.0.2), which moves the transitive `System.Security.Cryptography.Pkcs` to
+  its first patched versions — 8.0.2 on `net8.0`, 9.0.21 on `net10.0` —
+  clearing GHSA-846f-f764-76mx (high) and GHSA-2fmv-rv2c-59x7 (moderate). The
+  `sqlbound` tool, which bundles its dependencies, picks up the patched
+  assembly as well.
+
 ## [1.0.0-rc.1] - 2026-07-12
 
 First release candidate for 1.0 (Phase 6 — Ship, M16). Freezes the public API
