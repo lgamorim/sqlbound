@@ -16,6 +16,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sqlbound prepare` against MySQL no longer runs the statements it describes.
+  MySqlConnector reports column metadata only by executing a prepared
+  statement, so describing `[SqlExecute("DELETE FROM sessions")]` used to
+  empty the table, and an `INSERT` with parameters failed on `NOT NULL`
+  columns. `MySqlQueryDescriber` now validates every statement by preparing
+  it, and executes at most one: the first that can return rows (`SELECT`,
+  `WITH … SELECT`, `TABLE`, `VALUES`, `CALL`, `SHOW`, `DESCRIBE`, `EXPLAIN`),
+  on its own, inside a read-only transaction that is always rolled back.
+  Every other statement, and `SELECT … INTO`, is described as producing no
+  result set without running. A `SELECT` that would write (through a
+  function) now fails to describe with an error that says so. A called
+  procedure that ends the transaction itself (`COMMIT`, `ROLLBACK`,
+  `START TRANSACTION`, or a statement that commits implicitly, such as DDL)
+  can still run its later writes. `DescribeAsync` now
+  throws `InvalidOperationException` on a connection with a transaction in
+  progress, including one begun with SQL, and reports a describe error
+  (an `error:` line from `prepare`) when the connection string sets
+  `IgnorePrepare=true` or the text holds no statement.
+
 - The verification analyzer now reports in real builds. It previously ran
   over the compilation after the generator had added each method's
   implementation, took that implementation for a usage error, and skipped

@@ -54,4 +54,22 @@ public sealed class PrepareRunnerMySqlTests(PrepareMySqlFixture fixture)
         Assert.Contains("\"provider\": \"mysql\"", json);
         Assert.Contains("\"clrTypeText\": null", json);
     }
+
+    [Fact]
+    public async Task Should_ReportAnErrorLine_When_ConnectionUrlIgnoresPrepare()
+    {
+        File.WriteAllText(Path.Combine(_project.FullName, "ItemQueries.cs"), Source);
+
+        await using var output = new StringWriter();
+        var exitCode = await PrepareRunner.RunAsync(
+            _project.FullName,
+            fixture.GetConnectionUrl() + "?IgnorePrepare=true",
+            check: false,
+            output,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("error: GetAsync:", output.ToString());
+        Assert.Contains("IgnorePrepare", output.ToString());
+    }
 }
