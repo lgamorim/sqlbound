@@ -188,6 +188,64 @@ public sealed class SqliteDatabaseAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_LeaveNoFile_When_DropOfAMissingDatabaseIsCancelledMidway()
+    {
+        // A file: URI that may create is opened as given, which creates a missing file; a cancel
+        // that lands after that open must not leave the new empty file behind.
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = new Uri(_path).AbsoluteUri }.ConnectionString;
+        var random = new Random(32);
+
+        for (var attempt = 0; attempt < 500; attempt++)
+        {
+            using var cancellation = new CancellationTokenSource();
+            var drop = Task.Run(() => new SqliteDatabaseAdmin().DropAsync(connectionString, cancellation.Token));
+            Thread.SpinWait(random.Next(0, 20_000));
+            await cancellation.CancelAsync();
+            try
+            {
+                await drop;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            Assert.False(File.Exists(_path), $"A cancelled drop left an empty file (attempt {attempt}).");
+        }
+    }
+
+    [Theory]
+    [InlineData("Data Source=FILE:shared")]
+    [InlineData("Data Source=FILE:shared?mode=memory")]
+    [InlineData("Data Source=File:shared")]
+    public async Task Should_TreatTheDataSourceAsAPlainPath_When_TheSchemeIsNotLowerCaseFile(string connectionString)
+    {
+        // SQLite reads only a lower-case "file:" as a URI, so anything else is a plain path,
+        // opened without creating.
+        var shared = Path.Combine(Directory.GetCurrentDirectory(), "shared");
+        var scheme = Path.Combine(Directory.GetCurrentDirectory(), connectionString["Data Source=".Length..].Split(':')[0]);
+        await using (var connection = new SqliteConnection($"Data Source={shared};Pooling=False"))
+        {
+            await connection.OpenAsync(Token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "CREATE TABLE kept (id INTEGER);";
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        try
+        {
+            await new SqliteDatabaseAdmin().DropAsync(connectionString, Token);
+
+            Assert.True(File.Exists(shared));
+            Assert.False(File.Exists(scheme));
+        }
+        finally
+        {
+            File.Delete(shared);
+            File.Delete(scheme);
+        }
+    }
+
+    [Fact]
     public async Task Should_KeepOtherDatabasesPooledConnections_When_Drop()
     {
         // An idle pooled connection keeps its file open, and Windows refuses to delete an open
@@ -286,7 +344,7 @@ public sealed class SqliteDatabaseAdminTests : IDisposable
     [InlineData("?%6Dode=rw%63")]
     public async Task Should_DropTheFile_When_TheFileUriNamesItsOwnAccessMode(string query)
     {
-        // Drop opens without creating; the URI's own mode= must not clash with that.
+        // Drop opens a file: URI as given, so its own mode= decides how, existing file or not.
         var connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = new Uri(_path).AbsoluteUri + query,

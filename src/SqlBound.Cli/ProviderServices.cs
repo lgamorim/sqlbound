@@ -55,7 +55,8 @@ internal static class ProviderServices
         {
             case DatabaseProviders.Sqlite:
                 var dataSource = new SqliteConnectionStringBuilder(target.ConnectionString).DataSource;
-                var file = dataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                // SQLite reads only a lower-case "file:" as a URI; any other spelling is a path.
+                var file = dataSource.StartsWith("file:", StringComparison.Ordinal)
                     || dataSource.StartsWith("|DataDirectory|", StringComparison.OrdinalIgnoreCase)
                     || dataSource == ":memory:"
                     ? dataSource

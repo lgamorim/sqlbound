@@ -38,8 +38,12 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
     public async Task<string> DropAsync(string connectionString, CancellationToken cancellationToken)
     {
         var dataSource = DataSourceOf(connectionString);
-        var file = await FindFileAsync(connectionString, dataSource, cancellationToken).ConfigureAwait(false);
+
+        // Cancellation is honoured only before anything is opened: opening a file: URI that may
+        // create makes the missing file, and stopping between that and the delete would leave it
+        // behind. What follows is local file work that finishes in moments.
         cancellationToken.ThrowIfCancellationRequested();
+        var file = await FindFileAsync(connectionString, dataSource).ConfigureAwait(false);
 
         // Release this connection string's pooled handles so the files are not locked when they are
         // deleted; other databases' pools are left alone. The sidecars normally go away on a clean
@@ -65,8 +69,7 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
     /// Returns the path of the database's file, checked to be a SQLite database when it exists. When
     /// nothing exists at the path, it is still returned, so leftover sidecars beside it are cleared.
     /// </summary>
-    private static async Task<string> FindFileAsync(
-        string connectionString, string dataSource, CancellationToken cancellationToken)
+    private static async Task<string> FindFileAsync(string connectionString, string dataSource)
     {
         // A plain path is opened read-write without creating it. A file: URI is opened exactly as
         // given: its own parameters (mode=, and how SQLite decodes them) decide what it names, and
@@ -74,7 +77,7 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
         // below; one that may create a missing file creates an empty one, which is deleted with
         // the rest.
         var builder = new SqliteConnectionStringBuilder(connectionString) { Pooling = false };
-        if (!dataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        if (!IsUri(dataSource))
         {
             builder.Mode = SqliteOpenMode.ReadWrite;
         }
@@ -84,7 +87,7 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
         {
             // Opening reads nothing, so it succeeds for a damaged database; it fails when there is
             // no file to open, and when the file is there but cannot be opened.
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await connection.OpenAsync(CancellationToken.None).ConfigureAwait(false);
         }
         catch (SqliteException exception) when (exception.SqliteErrorCode == SqliteCantOpen)
         {
@@ -101,6 +104,12 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
         EnsureDatabaseFile(file);
         return file;
     }
+
+    /// <summary>
+    /// Whether SQLite reads a data source as a URI: only when it starts with a lower-case
+    /// <c>file:</c>. Any other spelling is a plain path.
+    /// </summary>
+    private static bool IsUri(string dataSource) => dataSource.StartsWith("file:", StringComparison.Ordinal);
 
     /// <summary>The path SQLite resolved for the open connection's main database.</summary>
     private static string FileOf(SqliteConnection connection)
@@ -137,7 +146,7 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
     /// </summary>
     private static string? LocalPathOf(string dataSource)
     {
-        if (dataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        if (IsUri(dataSource))
         {
             return LocalPathOfUri(dataSource);
         }

@@ -31,4 +31,13 @@ public sealed class ProviderServicesDescribeTests
 
         Assert.Equal($"sqlite database file '{Path.GetFullPath("app.db")}'", description);
     }
+
+    [Fact]
+    public void Should_NameTheFullPath_When_TheSqliteSchemeIsNotLowerCaseFile()
+    {
+        // SQLite reads only a lower-case "file:" as a URI; "FILE:app.db" is a plain relative path.
+        var description = ProviderServices.Describe(DatabaseUrl.Resolve("sqlite://FILE:app.db"));
+
+        Assert.Equal($"sqlite database file '{Path.GetFullPath("FILE:app.db")}'", description);
+    }
 }
