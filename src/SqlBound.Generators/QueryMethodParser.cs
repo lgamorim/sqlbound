@@ -22,12 +22,24 @@ internal static class QueryMethodParser
             context.SemanticModel.Compilation,
             isExecute);
 
+    /// <param name="symbol">The method the attribute is applied to.</param>
+    /// <param name="syntax">The declaration that syntactically carries the attribute.</param>
+    /// <param name="attribute">The <c>[SqlQuery]</c> or <c>[SqlExecute]</c> attribute.</param>
+    /// <param name="compilation">The compilation the symbol belongs to.</param>
+    /// <param name="isExecute">Whether <paramref name="attribute"/> is <c>[SqlExecute]</c>.</param>
+    /// <param name="afterGeneration">
+    /// <c>true</c> when <paramref name="compilation"/> already contains the generator's output, as
+    /// it does for analyzers in a real build. An implementation part that the generator emitted is
+    /// then expected and is not a usage error; a hand-written one still is, so the analyzer stays
+    /// silent on it and leaves SQLB001 to the generator, which never sees its own output.
+    /// </param>
     public static SqlQueryPipelineResult Parse(
         IMethodSymbol symbol,
         MethodDeclarationSyntax syntax,
         AttributeData attribute,
         Compilation compilation,
-        bool isExecute)
+        bool isExecute,
+        bool afterGeneration = false)
     {
         var location = LocationInfo.From(syntax.Identifier.GetLocation());
         var attributeName = isExecute ? "SqlExecute" : "SqlQuery";
@@ -59,7 +71,9 @@ internal static class QueryMethodParser
         var isPartialDefinition = syntax.Modifiers.Any(SyntaxKind.PartialKeyword)
             && syntax.Body is null
             && syntax.ExpressionBody is null;
-        if (!isPartialDefinition || symbol.PartialImplementationPart is not null)
+        var hasForeignImplementation = symbol.PartialImplementationPart is { } implementation
+            && !(afterGeneration && IsGeneratedByThisGenerator(implementation));
+        if (!isPartialDefinition || hasForeignImplementation)
         {
             Report(SqlQueryDiagnostics.MethodMustBePartialDefinition, symbol.Name, attributeName);
         }
@@ -456,4 +470,24 @@ internal static class QueryMethodParser
         Accessibility.ProtectedAndInternal => "private protected",
         _ => "private",
     };
+
+    /// <summary>
+    /// Whether <paramref name="implementation"/> lives in a source this generator added. Roslyn names
+    /// every generated tree <c>[base/]Assembly/GeneratorTypeFullName/hint</c>, in the IDE, on the
+    /// command line and through <c>GeneratorDriver</c> alike.
+    /// </summary>
+    private static bool IsGeneratedByThisGenerator(IMethodSymbol implementation)
+    {
+        var segment = typeof(SqlQueryGenerator).FullName + "/";
+        foreach (var reference in implementation.DeclaringSyntaxReferences)
+        {
+            var path = reference.SyntaxTree.FilePath.Replace('\\', '/');
+            if (path.StartsWith(segment, StringComparison.Ordinal) || path.Contains("/" + segment))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

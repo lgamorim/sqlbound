@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The verification analyzer now reports in real builds. It previously ran
+  over the compilation after the generator had added each method's
+  implementation, took that implementation for a usage error, and skipped
+  every method, so no `SQLB1xx` diagnostic ever fired in a build. Projects
+  with committed `.sqlbound/` snapshots will now see `SQLB101`–`SQLB111` for
+  queries whose snapshots are missing, stale, or disagree with the
+  declaration, including error-severity ones such as `SQLB106` that fail the
+  build; re-run `sqlbound prepare` and fix the reported declarations. A
+  hand-written implementation of a `[SqlQuery]` method still gets only
+  `SQLB001`.
+
 ### Security
 
 - `SqlBound.SqlServer` now depends on `Microsoft.Data.SqlClient` 7.0.4 (was

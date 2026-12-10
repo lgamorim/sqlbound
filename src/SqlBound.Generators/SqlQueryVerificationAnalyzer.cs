@@ -158,7 +158,10 @@ public sealed class SqlQueryVerificationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var result = QueryMethodParser.Parse(symbol, node, attribute, context.SemanticModel.Compilation, isExecute);
+        // Analyzers run over the compilation the generator has already extended, so the method's
+        // implementation part exists by the time it is verified.
+        var result = QueryMethodParser.Parse(
+            symbol, node, attribute, context.SemanticModel.Compilation, isExecute, afterGeneration: true);
         if (result.Method is not { } model)
         {
             // Usage errors (SQLB0xx) are the generator's to report; nothing to verify.
