@@ -115,10 +115,20 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
     private static bool IsInMemoryUri(string dataSource) =>
         UriQueryOf(dataSource) is var (start, end)
         && dataSource[start..end].Split('&').Any(
-            parameter => parameter.Equals("mode=memory", StringComparison.OrdinalIgnoreCase));
+            parameter => IsModeParameter(parameter)
+                && Uri.UnescapeDataString(parameter[(parameter.IndexOf('=') + 1)..])
+                    .Equals("memory", StringComparison.OrdinalIgnoreCase));
 
-    private static bool IsModeParameter(string parameter) =>
-        parameter.StartsWith("mode=", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Whether a query parameter is <c>mode</c>. SQLite percent-decodes names and values, so they
+    /// are compared decoded: <c>mode=%6Demory</c> asks for an in-memory database too.
+    /// </summary>
+    private static bool IsModeParameter(string parameter)
+    {
+        var equals = parameter.IndexOf('=');
+        return equals >= 0
+            && Uri.UnescapeDataString(parameter[..equals]).Equals("mode", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>The bounds of a <c>file:</c> URI's query, between its <c>?</c> and any <c>#</c>.</summary>
     private static (int Start, int End)? UriQueryOf(string dataSource)

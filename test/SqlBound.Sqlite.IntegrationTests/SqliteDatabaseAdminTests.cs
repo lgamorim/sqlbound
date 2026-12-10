@@ -141,6 +141,10 @@ public sealed class SqliteDatabaseAdminTests : IDisposable
     [InlineData("Data Source=file::memory:")]
     [InlineData("Data Source=file:shared?mode=memory")]
     [InlineData("Data Source=file:shared?cache=shared&mode=memory")]
+    [InlineData("Data Source=file:shared?mode=%6Demory")]
+    [InlineData("Data Source=file:shared?mode=memor%79")]
+    [InlineData("Data Source=file:shared?%6Dode=memory")]
+    [InlineData("Data Source=file:shared?mode=memory#fragment")]
     public async Task Should_ThrowArgumentException_When_TargetIsInMemory(string connectionString)
     {
         File.WriteAllText(Path.Combine(Directory.GetCurrentDirectory(), "shared"), "kept");
@@ -266,6 +270,8 @@ public sealed class SqliteDatabaseAdminTests : IDisposable
     [InlineData("?mode=rw")]
     [InlineData("?mode=ro")]
     [InlineData("?cache=shared&mode=rwc")]
+    [InlineData("?mode=rwc#fragment")]
+    [InlineData("?%6Dode=rw%63")]
     public async Task Should_DropTheFile_When_TheFileUriNamesItsOwnAccessMode(string query)
     {
         // Drop opens without creating; the URI's own mode= must not clash with that.
