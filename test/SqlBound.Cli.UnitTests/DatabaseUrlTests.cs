@@ -91,10 +91,15 @@ public sealed class DatabaseUrlTests
         Assert.Equal("./data/shop.db", builder.DataSource);
     }
 
-    [Fact]
-    public void Should_ThrowArgumentException_When_SqliteUrlHasNoPath()
+    [Theory]
+    [InlineData("sqlite://")]
+    [InlineData("sqlite://  ")]
+    [InlineData("sqlite://\t")]
+    public void Should_ThrowArgumentException_When_SqliteUrlHasNoPath(string url)
     {
-        Assert.Throws<ArgumentException>(() => DatabaseUrl.Resolve("sqlite://"));
+        // A blank path must fail here, the same on every OS, before drop prompts about it:
+        // Path.GetFullPath("  ") throws on Windows but not on Linux.
+        Assert.Throws<ArgumentException>(() => DatabaseUrl.Resolve(url));
     }
 
     [Fact]

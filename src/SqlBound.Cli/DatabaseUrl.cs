@@ -60,7 +60,7 @@ internal static class DatabaseUrl
     private static string ToSqliteConnectionString(string value)
     {
         var path = value.Substring(SqliteScheme.Length);
-        if (path.Length == 0)
+        if (string.IsNullOrWhiteSpace(path))
         {
             throw new ArgumentException($"'{value}' is not a valid sqlite:// URL: no path given.");
         }

@@ -139,15 +139,19 @@ public sealed class SqliteDatabaseAdminTests : IDisposable
     [InlineData("Data Source=:memory:")]
     [InlineData("Data Source=shared;Mode=Memory")]
     [InlineData("Data Source=file::memory:")]
+    [InlineData("Data Source=file:shared?mode=memory")]
+    [InlineData("Data Source=file:shared?cache=shared&mode=memory")]
     public async Task Should_ThrowArgumentException_When_TargetIsInMemory(string connectionString)
     {
         File.WriteAllText(Path.Combine(Directory.GetCurrentDirectory(), "shared"), "kept");
         try
         {
-            await Assert.ThrowsAsync<ArgumentException>(
+            var drop = await Assert.ThrowsAsync<ArgumentException>(
                 () => new SqliteDatabaseAdmin().DropAsync(connectionString, Token));
-            await Assert.ThrowsAsync<ArgumentException>(
+            var create = await Assert.ThrowsAsync<ArgumentException>(
                 () => new SqliteDatabaseAdmin().CreateAsync(connectionString, Token));
+            Assert.Contains("in-memory", drop.Message);
+            Assert.Contains("in-memory", create.Message);
             Assert.Equal("kept", File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "shared")));
         }
         finally
@@ -255,6 +259,26 @@ public sealed class SqliteDatabaseAdminTests : IDisposable
         {
             Directory.Delete(_path);
         }
+    }
+
+    [Theory]
+    [InlineData("?mode=rwc")]
+    [InlineData("?mode=rw")]
+    [InlineData("?mode=ro")]
+    [InlineData("?cache=shared&mode=rwc")]
+    public async Task Should_DropTheFile_When_TheFileUriNamesItsOwnAccessMode(string query)
+    {
+        // Drop opens without creating; the URI's own mode= must not clash with that.
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = new Uri(_path).AbsoluteUri + query,
+        }.ConnectionString;
+        await CreateWithDataAsync();
+
+        await new SqliteDatabaseAdmin().DropAsync(connectionString, Token);
+        await new SqliteDatabaseAdmin().DropAsync(connectionString, Token);
+
+        Assert.False(File.Exists(_path));
     }
 
     [Fact]

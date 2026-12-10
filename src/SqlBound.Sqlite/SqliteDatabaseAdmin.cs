@@ -69,6 +69,7 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
     {
         var builder = new SqliteConnectionStringBuilder(connectionString)
         {
+            DataSource = WithoutUriMode(dataSource),
             Mode = SqliteOpenMode.ReadWrite,
             Pooling = false,
         };
@@ -93,6 +94,43 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
         var file = FileOf(connection);
         EnsureDatabaseFile(file);
         return file;
+    }
+
+    /// <summary>
+    /// Drops a <c>file:</c> URI's own <c>mode=</c> parameter. Drop opens read-write without creating,
+    /// and SQLite refuses a URI asking for more (<c>mode=rwc</c>) than the connection allows.
+    /// </summary>
+    private static string WithoutUriMode(string dataSource)
+    {
+        if (UriQueryOf(dataSource) is not var (start, end))
+        {
+            return dataSource;
+        }
+
+        var kept = string.Join('&', dataSource[start..end].Split('&').Where(parameter => !IsModeParameter(parameter)));
+        return dataSource[..(start - 1)] + (kept.Length == 0 ? string.Empty : "?" + kept) + dataSource[end..];
+    }
+
+    /// <summary>Whether a <c>file:</c> URI asks for an in-memory database with <c>mode=memory</c>.</summary>
+    private static bool IsInMemoryUri(string dataSource) =>
+        UriQueryOf(dataSource) is var (start, end)
+        && dataSource[start..end].Split('&').Any(
+            parameter => parameter.Equals("mode=memory", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsModeParameter(string parameter) =>
+        parameter.StartsWith("mode=", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The bounds of a <c>file:</c> URI's query, between its <c>?</c> and any <c>#</c>.</summary>
+    private static (int Start, int End)? UriQueryOf(string dataSource)
+    {
+        var query = dataSource.IndexOf('?');
+        if (query < 0 || !dataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var fragment = dataSource.IndexOf('#', query);
+        return (query + 1, fragment < 0 ? dataSource.Length : fragment);
     }
 
     /// <summary>The path SQLite resolved for the open connection's main database.</summary>
@@ -188,7 +226,7 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
                 "The connection string names no database (set Data Source).", nameof(connectionString));
         }
 
-        if (builder.Mode == SqliteOpenMode.Memory)
+        if (builder.Mode == SqliteOpenMode.Memory || IsInMemoryUri(builder.DataSource))
         {
             throw new ArgumentException(
                 "The connection string names an in-memory database, which has no file.", nameof(connectionString));
