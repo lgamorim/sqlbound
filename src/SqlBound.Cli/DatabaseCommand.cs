@@ -1,5 +1,4 @@
 using System.CommandLine;
-using System.Data.Common;
 using SqlBound.Migrations;
 
 namespace SqlBound.Cli;
@@ -24,14 +23,27 @@ internal static class DatabaseCommand
             connectionOption,
         };
         createCommand.SetAction((parseResult, cancellationToken) =>
-            RunAsync(parseResult, connectionOption, create: true, cancellationToken));
+            RunAsync(parseResult, connectionOption, value => DatabaseRunner.CreateAsync(
+                value, Console.Out, Console.Error, cancellationToken)));
 
-        var dropCommand = new Command("drop", "Drop the target database if it exists.")
+        var yesOption = new Option<bool>("--yes", "-y")
+        {
+            Description = "Drop without asking for confirmation. Required when input is not interactive.",
+        };
+        var dropCommand = new Command("drop", "Drop the target database if it exists, after asking for confirmation.")
         {
             connectionOption,
+            yesOption,
         };
         dropCommand.SetAction((parseResult, cancellationToken) =>
-            RunAsync(parseResult, connectionOption, create: false, cancellationToken));
+            RunAsync(parseResult, connectionOption, value => DatabaseRunner.DropAsync(
+                value,
+                parseResult.GetValue(yesOption),
+                Console.In,
+                inputIsInteractive: !Console.IsInputRedirected,
+                Console.Out,
+                Console.Error,
+                cancellationToken)));
 
         return new Command("database", "Create or drop the target database.")
         {
@@ -40,42 +52,17 @@ internal static class DatabaseCommand
         };
     }
 
-    private static async Task<int> RunAsync(
-        ParseResult parseResult, Option<string?> connectionOption, bool create, CancellationToken cancellationToken)
+    private static Task<int> RunAsync(
+        ParseResult parseResult, Option<string?> connectionOption, Func<string, Task<int>> run)
     {
         var databaseValue = parseResult.GetValue(connectionOption)
             ?? Environment.GetEnvironmentVariable(DatabaseUrl.EnvironmentVariable);
         if (string.IsNullOrWhiteSpace(databaseValue))
         {
             Console.Error.WriteLine($"error: set {DatabaseUrl.EnvironmentVariable} or pass --connection.");
-            return 1;
+            return Task.FromResult(1);
         }
 
-        DatabaseTarget target;
-        IDatabaseAdmin admin;
-        try
-        {
-            target = DatabaseUrl.Resolve(databaseValue);
-            admin = ProviderServices.DatabaseAdmin(target.Provider);
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
-        {
-            Console.Error.WriteLine($"error: {exception.Message}");
-            return 1;
-        }
-
-        try
-        {
-            var name = create
-                ? await admin.CreateAsync(target.ConnectionString, cancellationToken).ConfigureAwait(false)
-                : await admin.DropAsync(target.ConnectionString, cancellationToken).ConfigureAwait(false);
-            Console.Out.WriteLine(create ? $"database '{name}' is ready." : $"database '{name}' is dropped.");
-            return 0;
-        }
-        catch (Exception exception) when (exception is DbException or ArgumentException or IOException)
-        {
-            Console.Error.WriteLine($"error: {exception.Message}");
-            return 1;
-        }
+        return run(databaseValue);
     }
 }

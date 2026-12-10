@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `sqlbound database drop` now asks before dropping: it names the database
+  and its server (never the password) and drops only on `y` or `yes`. It
+  used to drop whatever `SQLBOUND_DATABASE_URL` named at once, the same
+  variable `prepare` reads, so a stray value could drop a shared database.
+  `--yes` (`-y`) drops without asking. **Scripts that call `database drop`
+  must now pass `--yes`**: without it, `drop` refuses and exits 1 when input
+  is not interactive.
+
 ### Removed
 
 - macOS is no longer a claimed operating system: CI stopped running the
@@ -15,6 +25,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer verified. Linux and Windows remain claimed and tested.
 
 ### Fixed
+
+- `database drop` and `database create` no longer act on the wrong thing or
+  report success without acting:
+  - SQLite drop deleted any file `Data Source` named, `appsettings.json`
+    included. It now deletes only a file that is empty or starts with the
+    SQLite header, so a damaged database can still be dropped, and refuses
+    anything else, leaving it unchanged; create refuses such a file too. It
+    also deletes a leftover rollback `-journal` beside the file, which SQLite
+    would otherwise roll into the next database created there, and reports
+    an error when the file exists but cannot be opened.
+  - SQLite resolves `|DataDirectory|` and `file:` URIs the way the driver
+    does, where drop used to delete nothing and still report "dropped". Both
+    commands refuse an in-memory database, and drop clears only that
+    database's pooled connections instead of every pool in the process.
+  - SQL Server create with a name over 128 characters did nothing and
+    reported success, because `QUOTENAME` returns `NULL` past that length.
+    Names longer than SQL Server can create (123 characters) are now refused,
+    as are names over 128 for drop. A `DROP` that fails with an error after
+    `SINGLE_USER` now sets `MULTI_USER` back instead of leaving the database
+    stuck (a timeout or cancellation during the `DROP` can still leave it
+    `SINGLE_USER`), and Azure SQL Database, which has no `SINGLE_USER`,
+    drops directly.
+  - PostgreSQL silently truncates names to 63 bytes, so a longer name created
+    or dropped a different database; such names are now refused. Two
+    concurrent creates of one database no longer fail the slower one, on SQL
+    Server or PostgreSQL. The docs now say drop needs PostgreSQL 13 or later
+    (`WITH (FORCE)`).
 
 - `sqlbound prepare` against MySQL no longer runs the statements it describes.
   MySqlConnector reports column metadata only by executing a prepared
