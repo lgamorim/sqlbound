@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- macOS is no longer a claimed operating system: CI stopped running the
+  tests there, because GitHub's hosted macOS runners kept failing to pick the
+  job up. Nothing in the packages changed, but their behaviour on macOS is no
+  longer verified. Linux and Windows remain claimed and tested.
+
 ### Fixed
 
 - `sqlbound prepare` against MySQL no longer runs the statements it describes.
