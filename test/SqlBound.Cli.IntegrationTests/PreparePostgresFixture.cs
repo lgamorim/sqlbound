@@ -18,7 +18,7 @@ public sealed class PreparePostgresFixture : IAsyncLifetime
         try
         {
             // Build() validates the Docker endpoint and throws when no daemon is reachable at
-            // all (e.g. the macOS CI runners), so it must run inside this guard for the
+            // all, so it must run inside this guard for the
             // no-Docker skip path in GetConnectionUrl to engage.
             _container = new PostgreSqlBuilder("postgres:16-alpine")
                 .WithUsername("sqlbound")
