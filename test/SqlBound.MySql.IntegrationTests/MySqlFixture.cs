@@ -21,7 +21,7 @@ public sealed class MySqlFixture : IAsyncLifetime
         try
         {
             // Build() validates the Docker endpoint and throws when no daemon is reachable at
-            // all (e.g. the macOS CI runners), so it must run inside this guard for the
+            // all, so it must run inside this guard for the
             // no-Docker skip path in GetConnectionString to engage.
             _container = new MySqlBuilder("mysql:8.4").Build();
             await _container.StartAsync();

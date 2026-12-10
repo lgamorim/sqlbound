@@ -18,7 +18,10 @@ jobs:
       # failure reports exactly which platforms are broken.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # The matrix lists exactly the claimed operating systems. macOS is not
+        # one of them: the maintainer dropped the claim when GitHub's hosted
+        # macOS runners kept failing to pick the job up.
+        os: [ubuntu-latest, windows-latest]
 
     runs-on: ${{ matrix.os }}
 
@@ -53,7 +56,7 @@ jobs:
           # The container-backed integration fixtures skip when Docker is
           # unavailable but fail hard when CI=true. Only the Linux runners can
           # run the Linux database containers Testcontainers needs, so they
-          # keep the fail-hard guard; on Windows/macOS the override lets those
+          # keep the fail-hard guard; on Windows the override lets those
           # fixtures skip while every other test still runs.
           CI: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
 
