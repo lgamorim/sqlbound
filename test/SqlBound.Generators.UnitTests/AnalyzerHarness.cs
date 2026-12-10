@@ -15,12 +15,17 @@ internal static class AnalyzerHarness
 {
     private static readonly IReadOnlyList<MetadataReference> References = CreateReferences();
 
+    public static Task<IReadOnlyList<Diagnostic>> RunAsync(
+        string source, params (string Path, string Content)[] additionalFiles) =>
+        RunAsync([(string.Empty, source)], additionalFiles);
+
+    /// <summary>Runs over several source files, each parsed with the given path.</summary>
     public static async Task<IReadOnlyList<Diagnostic>> RunAsync(
-        string source, params (string Path, string Content)[] additionalFiles)
+        IReadOnlyList<(string Path, string Text)> sources, params (string Path, string Content)[] additionalFiles)
     {
         var compilation = CSharpCompilation.Create(
             "SqlBound.Generators.UnitTests.AnalyzerTarget",
-            [CSharpSyntaxTree.ParseText(source)],
+            [.. sources.Select(source => CSharpSyntaxTree.ParseText(source.Text, path: source.Path))],
             References,
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,

@@ -473,16 +473,20 @@ internal static class QueryMethodParser
 
     /// <summary>
     /// Whether <paramref name="implementation"/> lives in a source this generator added. Roslyn names
-    /// every generated tree <c>[base/]Assembly/GeneratorTypeFullName/hint</c>, in the IDE, on the
-    /// command line and through <c>GeneratorDriver</c> alike.
+    /// every generated tree <c>[base/]GeneratorAssembly/GeneratorTypeFullName/hint</c>, in the IDE, on
+    /// the command line and through <c>GeneratorDriver</c> alike; the tree must also open with the
+    /// emitter's ownership marker, so a hand-written file in a folder of that name does not qualify.
     /// </summary>
     private static bool IsGeneratedByThisGenerator(IMethodSymbol implementation)
     {
-        var segment = typeof(SqlQueryGenerator).FullName + "/";
+        var generatorType = typeof(SqlQueryGenerator);
+        var segment = "/" + generatorType.Assembly.GetName().Name + "/" + generatorType.FullName + "/";
         foreach (var reference in implementation.DeclaringSyntaxReferences)
         {
-            var path = reference.SyntaxTree.FilePath.Replace('\\', '/');
-            if (path.StartsWith(segment, StringComparison.Ordinal) || path.Contains("/" + segment))
+            var tree = reference.SyntaxTree;
+            var path = "/" + tree.FilePath.Replace('\\', '/');
+            if (path.Contains(segment)
+                && tree.GetRoot().GetLeadingTrivia().ToFullString().Contains(QueryMethodEmitter.OwnershipMarker))
             {
                 return true;
             }
