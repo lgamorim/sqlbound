@@ -1,7 +1,13 @@
 using Dapper;
 using Microsoft.Data.Sqlite;
+using SqlBound;
 
-namespace SqlBound.IntegrationTests;
+// Deliberately outside the SqlBound namespace, where a consumer's code lives. C# searches the
+// enclosing namespaces for extension methods before it looks at using directives, so inside
+// SqlBound.* a SqlBound extension named like one of Dapper's would quietly win here, where a
+// consumer importing both namespaces gets CS0121. From out here the clash breaks this build.
+// DapperNameClashTests covers the clashes that would not be ambiguous anywhere.
+namespace Consumer.DapperCoexistence;
 
 public class DapperCoexistenceTests
 {
