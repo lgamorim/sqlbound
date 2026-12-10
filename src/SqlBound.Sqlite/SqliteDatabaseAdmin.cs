@@ -11,8 +11,9 @@ namespace SqlBound.Sqlite;
 /// connection, which materializes the file. Dropping it deletes the file and any <c>-journal</c>,
 /// <c>-wal</c> or <c>-shm</c> file a crashed process may have left beside it, but only when the file
 /// is empty or starts with the SQLite header: any other file is refused and kept, while a damaged
-/// database can still be dropped. Both are idempotent, and both refuse an in-memory database, which
-/// has no file. Drop releases the pooled connections of the connection string it is given, and no
+/// database can still be dropped. Drop opens a plain path without creating it, and a <c>file:</c>
+/// URI exactly as given, so a URI that may create a missing file has drop create an empty one and
+/// delete it. Both are idempotent, and both refuse an in-memory database, which has no file. Drop releases the pooled connections of the connection string it is given, and no
 /// others: a connection pooled under a different connection string to the same file keeps it open,
 /// so on Windows the delete fails, and elsewhere the file is unlinked while that connection goes on
 /// using it.
@@ -67,12 +68,17 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
     private static async Task<string> FindFileAsync(
         string connectionString, string dataSource, CancellationToken cancellationToken)
     {
-        var builder = new SqliteConnectionStringBuilder(connectionString)
+        // A plain path is opened read-write without creating it. A file: URI is opened exactly as
+        // given: its own parameters (mode=, and how SQLite decodes them) decide what it names, and
+        // only SQLite reads them faithfully. An in-memory URI then opens no file and is refused
+        // below; one that may create a missing file creates an empty one, which is deleted with
+        // the rest.
+        var builder = new SqliteConnectionStringBuilder(connectionString) { Pooling = false };
+        if (!dataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
-            DataSource = WithoutUriMode(dataSource),
-            Mode = SqliteOpenMode.ReadWrite,
-            Pooling = false,
-        };
+            builder.Mode = SqliteOpenMode.ReadWrite;
+        }
+
         await using var connection = new SqliteConnection(builder.ConnectionString);
         try
         {
@@ -94,53 +100,6 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
         var file = FileOf(connection);
         EnsureDatabaseFile(file);
         return file;
-    }
-
-    /// <summary>
-    /// Drops a <c>file:</c> URI's own <c>mode=</c> parameter. Drop opens read-write without creating,
-    /// and SQLite refuses a URI asking for more (<c>mode=rwc</c>) than the connection allows.
-    /// </summary>
-    private static string WithoutUriMode(string dataSource)
-    {
-        if (UriQueryOf(dataSource) is not var (start, end))
-        {
-            return dataSource;
-        }
-
-        var kept = string.Join('&', dataSource[start..end].Split('&').Where(parameter => !IsModeParameter(parameter)));
-        return dataSource[..(start - 1)] + (kept.Length == 0 ? string.Empty : "?" + kept) + dataSource[end..];
-    }
-
-    /// <summary>Whether a <c>file:</c> URI asks for an in-memory database with <c>mode=memory</c>.</summary>
-    private static bool IsInMemoryUri(string dataSource) =>
-        UriQueryOf(dataSource) is var (start, end)
-        && dataSource[start..end].Split('&').Any(
-            parameter => IsModeParameter(parameter)
-                && Uri.UnescapeDataString(parameter[(parameter.IndexOf('=') + 1)..])
-                    .Equals("memory", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// Whether a query parameter is <c>mode</c>. SQLite percent-decodes names and values, so they
-    /// are compared decoded: <c>mode=%6Demory</c> asks for an in-memory database too.
-    /// </summary>
-    private static bool IsModeParameter(string parameter)
-    {
-        var equals = parameter.IndexOf('=');
-        return equals >= 0
-            && Uri.UnescapeDataString(parameter[..equals]).Equals("mode", StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>The bounds of a <c>file:</c> URI's query, between its <c>?</c> and any <c>#</c>.</summary>
-    private static (int Start, int End)? UriQueryOf(string dataSource)
-    {
-        var query = dataSource.IndexOf('?');
-        if (query < 0 || !dataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        var fragment = dataSource.IndexOf('#', query);
-        return (query + 1, fragment < 0 ? dataSource.Length : fragment);
     }
 
     /// <summary>The path SQLite resolved for the open connection's main database.</summary>
@@ -236,7 +195,7 @@ public sealed class SqliteDatabaseAdmin : IDatabaseAdmin
                 "The connection string names no database (set Data Source).", nameof(connectionString));
         }
 
-        if (builder.Mode == SqliteOpenMode.Memory || IsInMemoryUri(builder.DataSource))
+        if (builder.Mode == SqliteOpenMode.Memory)
         {
             throw new ArgumentException(
                 "The connection string names an in-memory database, which has no file.", nameof(connectionString));

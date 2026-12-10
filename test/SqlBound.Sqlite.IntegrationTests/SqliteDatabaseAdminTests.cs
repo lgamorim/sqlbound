@@ -145,9 +145,21 @@ public sealed class SqliteDatabaseAdminTests : IDisposable
     [InlineData("Data Source=file:shared?mode=memor%79")]
     [InlineData("Data Source=file:shared?%6Dode=memory")]
     [InlineData("Data Source=file:shared?mode=memory#fragment")]
+    [InlineData("Data Source=file:shared?mode=memory%00")]
+    [InlineData("Data Source=file:shared?mode=memory%00x")]
     public async Task Should_ThrowArgumentException_When_TargetIsInMemory(string connectionString)
     {
-        File.WriteAllText(Path.Combine(Directory.GetCurrentDirectory(), "shared"), "kept");
+        // A real database sits on disk under the in-memory name, so a target wrongly taken for a
+        // file would delete it.
+        var shared = Path.Combine(Directory.GetCurrentDirectory(), "shared");
+        await using (var connection = new SqliteConnection($"Data Source={shared};Pooling=False"))
+        {
+            await connection.OpenAsync(Token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "CREATE TABLE kept (id INTEGER);";
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
         try
         {
             var drop = await Assert.ThrowsAsync<ArgumentException>(
@@ -156,11 +168,11 @@ public sealed class SqliteDatabaseAdminTests : IDisposable
                 () => new SqliteDatabaseAdmin().CreateAsync(connectionString, Token));
             Assert.Contains("in-memory", drop.Message);
             Assert.Contains("in-memory", create.Message);
-            Assert.Equal("kept", File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "shared")));
+            Assert.True(File.Exists(shared));
         }
         finally
         {
-            File.Delete(Path.Combine(Directory.GetCurrentDirectory(), "shared"));
+            File.Delete(shared);
         }
     }
 
