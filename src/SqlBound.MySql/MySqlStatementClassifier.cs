@@ -23,7 +23,7 @@ internal static class MySqlStatementClassifier
     private static readonly HashSet<string> WithMainKeywords =
         new(["SELECT", "TABLE", "VALUES", "UPDATE", "DELETE", "INSERT", "REPLACE"], StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Splits on top-level <c>;</c>, dropping statements that hold no code at all.</summary>
+    /// <summary>Splits on top-level <c>;</c>, dropping pieces that hold only whitespace and comments.</summary>
     public static IReadOnlyList<string> Split(string commandText)
     {
         var statements = new List<string>();
@@ -102,10 +102,43 @@ internal static class MySqlStatementClassifier
 
     private static void AddStatement(List<string> statements, string statement)
     {
-        if (ReadWords(statement, out var startsWithVersionComment).Count > 0 || startsWithVersionComment)
+        if (HoldsCode(statement))
         {
             statements.Add(statement.Trim());
         }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="text"/> holds anything but whitespace and comments. A quoted literal
+    /// counts, and so does a <c>/*! … */</c> version comment, which MySQL runs as SQL.
+    /// </summary>
+    private static bool HoldsCode(string text)
+    {
+        var position = 0;
+        while (position < text.Length)
+        {
+            var current = text[position];
+            if (current is '\'' or '"' or '`' || IsVersionComment(text, position))
+            {
+                return true;
+            }
+
+            var skipped = SkipNonCode(text, position);
+            if (skipped != position)
+            {
+                position = skipped;
+            }
+            else if (char.IsWhiteSpace(current))
+            {
+                position++;
+            }
+            else
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static List<Word> ReadWords(string text, out bool startsWithVersionComment)

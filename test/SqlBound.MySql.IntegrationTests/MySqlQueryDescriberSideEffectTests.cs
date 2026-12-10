@@ -24,6 +24,8 @@ public sealed class MySqlQueryDescriberSideEffectTests(MySqlFixture fixture)
     [InlineData("# leading comment\nDELETE FROM {0}")]
     [InlineData("/*!50000 DELETE FROM {0} */")]
     [InlineData("WITH doomed AS (SELECT id FROM {0}) DELETE FROM {0} WHERE id IN (SELECT id FROM doomed)")]
+    [InlineData("DELETE FROM {0} WHERE name <> 'x; SELECT 1'")]
+    [InlineData("DELETE FROM {0} /* ; SELECT id FROM {0} */")]
     public async Task Should_LeaveRowsUnchanged_When_DescribingDataChangingStatement(string template)
     {
         await using var connection = await fixture.OpenConnectionAsync();
@@ -219,13 +221,83 @@ public sealed class MySqlQueryDescriberSideEffectTests(MySqlFixture fixture)
     }
 
     [Fact]
-    public async Task Should_ThrowInvalidOperation_When_ConnectionIgnoresPrepare()
+    public async Task Should_ThrowDescribeException_When_ConnectionIgnoresPrepare()
     {
         await using var connection = new MySqlConnection(fixture.GetConnectionString() + ";IgnorePrepare=true");
         await connection.OpenAsync(TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new MySqlQueryDescriber().DescribeAsync(
+        var exception = await Assert.ThrowsAsync<SqlBoundDescribeException>(() => new MySqlQueryDescriber().DescribeAsync(
             connection, "DELETE FROM no_such_table", TestContext.Current.CancellationToken));
+
+        Assert.Contains("IgnorePrepare", exception.Message);
+    }
+
+    [Fact]
+    public async Task Should_LeaveConnectionUsable_When_DescribingRepeatedlyOnOneConnection()
+    {
+        await using var connection = await fixture.OpenConnectionAsync();
+        var table = await CreateSeededTableAsync(connection);
+        var describer = new MySqlQueryDescriber();
+
+        await describer.DescribeAsync(connection, $"SELECT id FROM {table}", TestContext.Current.CancellationToken);
+        var second = await describer.DescribeAsync(
+            connection, $"SELECT id, name FROM {table}", TestContext.Current.CancellationToken);
+        await ExecuteAsync(connection, $"INSERT INTO {table} (id, name) VALUES (3, 'three')");
+
+        Assert.Equal(["id", "name"], second.Columns.Select(column => column.Name));
+        Assert.Equal(["1:one", "2:two", "3:three"], await ReadRowsAsync(connection, table));
+    }
+
+    [Theory]
+    [InlineData(";")]
+    [InlineData("-- todo")]
+    [InlineData("/* nothing here */ ;")]
+    [InlineData("123 +")]
+    public async Task Should_ThrowDescribeException_When_TextHoldsNoValidStatement(string commandText)
+    {
+        await using var connection = await fixture.OpenConnectionAsync();
+
+        await Assert.ThrowsAsync<SqlBoundDescribeException>(() => new MySqlQueryDescriber().DescribeAsync(
+            connection, commandText, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("SELECT 'a;b' AS v")]
+    [InlineData("SELECT 'INTO' AS v")]
+    [InlineData("SELECT 'FOR UPDATE' AS v")]
+    [InlineData("SELECT '/*!50000 DELETE */' AS v")]
+    [InlineData("SELECT `name` AS v FROM {0} -- INTO OUTFILE '/tmp/x'")]
+    [InlineData("SELECT name AS v FROM {0} /* FOR UPDATE */")]
+    [InlineData("SELECT name AS v FROM {0} WHERE name <> 'x; DELETE FROM {0}'")]
+    public async Task Should_IgnoreKeywordsInLiteralsAndComments_When_Classifying(string template)
+    {
+        await using var connection = await fixture.OpenConnectionAsync();
+        var table = await CreateSeededTableAsync(connection);
+
+        var description = await new MySqlQueryDescriber().DescribeAsync(
+            connection, string.Format(template, table), TestContext.Current.CancellationToken);
+
+        Assert.Equal(["v"], description.Columns.Select(column => column.Name));
+        Assert.Equal(["1:one", "2:two"], await ReadRowsAsync(connection, table));
+    }
+
+    /// <summary>
+    /// Pins a documented gap rather than desired behaviour: a procedure that ends the describe's
+    /// read-only transaction itself (here with <c>COMMIT</c>; DDL, <c>ROLLBACK</c> and
+    /// <c>START TRANSACTION</c> do the same) runs its later writes for real. Closing it needs a
+    /// different design and is tracked as follow-up work.
+    /// </summary>
+    [Fact]
+    public async Task Should_LetLaterWritesRun_When_CalledProcedureEndsTheTransaction()
+    {
+        await using var connection = await fixture.OpenConnectionAsync();
+        var table = await CreateSeededTableAsync(connection);
+        var procedure = await CreateProcedureAsync(connection, $"BEGIN COMMIT; DELETE FROM {table}; END");
+
+        await new MySqlQueryDescriber().DescribeAsync(
+            connection, $"CALL {procedure}()", TestContext.Current.CancellationToken);
+
+        Assert.Empty(await ReadRowsAsync(connection, table));
     }
 
     [Fact]

@@ -178,12 +178,15 @@ real `COM_STMT_EXECUTE` with every parameter NULL. The describer therefore decid
   so the describer throws `InvalidOperationException` instead of silently committing the caller's
   work. `prepare` always describes on a fresh connection. `SET TRANSACTION` applies to the next
   transaction only, so the session's own isolation level is left as it was.
-- **`IgnorePrepare=true` is refused**, because it turns `PrepareAsync` into a no-op and statements
-  that are not executed would go unvalidated.
-- **One gap remains:** DDL inside a called procedure commits the read-only transaction implicitly
-  and then runs. Describing a `CALL` also runs the procedure's reads for real. A statement that
-  reads a temporary table created by an earlier statement in the same text cannot be described,
-  since the earlier statement never runs.
+- **`IgnorePrepare=true` is refused** with a describe error (an `error:` line from `prepare`),
+  because it turns `PrepareAsync` into a no-op and statements that are not executed would go
+  unvalidated. Text that holds no statement at all, only comments or `;`, is a describe error too.
+- **One gap remains: a called procedure that ends the read-only transaction itself** — with DDL
+  (which commits implicitly), `COMMIT`, `ROLLBACK`, or `START TRANSACTION` — runs every write after
+  that point for real. The describer cannot see inside a procedure without running it. Describing
+  a `CALL` also runs the procedure's reads for real. A statement that reads a temporary table
+  created by an earlier statement in the same text cannot be described, since the earlier
+  statement never runs.
 
 Column fidelity matches Postgres (a real type, including for computed and aggregate columns, plus
 nullability with no extra round-trip); parameter fidelity matches SQLite (no real type at all).
@@ -227,4 +230,7 @@ the describer against a real MySQL 8.4 started per test run via
 other three suites. `MySqlQueryDescriberSideEffectTests` describes every kind of data-changing
 statement, multi-statement text, `SELECT … INTO OUTFILE`, writing procedures (including one on a
 MyISAM table) and a writing function, and asserts that nothing changed; it also covers
-transactions the caller opened, the session isolation level, and `IgnorePrepare=true`.
+transactions the caller opened, the session isolation level, repeated describes on one
+connection, keywords inside literals and comments, text with no statement, and
+`IgnorePrepare=true`. One test pins the remaining gap: a procedure that commits and then
+deletes.

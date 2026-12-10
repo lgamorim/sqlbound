@@ -19,11 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on its own, inside a read-only transaction that is always rolled back.
   Every other statement, and `SELECT … INTO`, is described as producing no
   result set without running. A `SELECT` that would write (through a
-  function) now fails to describe with an error that says so. DDL inside a
-  called procedure can still run, because it commits the transaction
-  implicitly. `DescribeAsync` now throws `InvalidOperationException` on a
-  connection with a transaction in progress, including one begun with SQL,
-  and on one whose connection string sets `IgnorePrepare=true`.
+  function) now fails to describe with an error that says so. A called
+  procedure that ends the transaction itself (DDL, `COMMIT`, `ROLLBACK`,
+  `START TRANSACTION`) can still run its later writes. `DescribeAsync` now
+  throws `InvalidOperationException` on a connection with a transaction in
+  progress, including one begun with SQL, and reports a describe error
+  (an `error:` line from `prepare`) when the connection string sets
+  `IgnorePrepare=true` or the text holds no statement.
 
 - The verification analyzer now reports in real builds. It previously ran
   over the compilation after the generator had added each method's

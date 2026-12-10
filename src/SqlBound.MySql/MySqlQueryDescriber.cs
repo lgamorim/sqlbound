@@ -12,10 +12,12 @@ namespace SqlBound.MySql;
 /// (<c>MySqlCommand.PrepareAsync</c>), and executes only the first one that can return rows
 /// (<c>SELECT</c>, <c>WITH … SELECT</c>, <c>TABLE</c>, <c>VALUES</c>, <c>CALL</c>, <c>SHOW</c>,
 /// <c>DESCRIBE</c>, <c>EXPLAIN</c>; see <see cref="MySqlStatementClassifier"/>), alone and with every
-/// parameter NULL. Everything runs inside one read-only transaction that is always rolled back,
-/// so a write the executed statement attempts fails. Data-changing and DDL statements, and
+/// parameter NULL. That statement runs inside a read-only transaction that is always rolled back,
+/// so a write it attempts fails; the validation runs before the transaction starts, because MySQL
+/// refuses to prepare a data-changing statement inside one. Data-changing and DDL statements, and
 /// <c>SELECT … INTO</c>, are described as producing no result set and are never executed. One gap
-/// remains: DDL inside a called procedure commits the transaction implicitly and runs. Per ADR
+/// remains: a called procedure that ends the transaction itself (with DDL, <c>COMMIT</c>,
+/// <c>ROLLBACK</c> or <c>START TRANSACTION</c>) runs its later writes for real. Per ADR
 /// 0001 this round-trip belongs exclusively to the CLI <c>prepare</c> step (or the opt-in MSBuild
 /// task) — it must never run inside the Roslyn analyzer or at application runtime. Unlike the
 /// other three providers, MySQL has no server-side way to discover a statement's parameter names
@@ -32,10 +34,13 @@ public sealed class MySqlQueryDescriber : IQueryDescriber
     /// <exception cref="ArgumentException"><paramref name="connection"/> is not a <see cref="MySqlConnection"/>.</exception>
     /// <exception cref="InvalidOperationException">
     /// <paramref name="connection"/> already has a transaction in progress, which the describe's own
-    /// read-only transaction cannot nest inside; or its connection string sets
-    /// <c>IgnorePrepare=true</c>, which would skip the validation of statements that are not executed.
+    /// read-only transaction cannot nest inside.
     /// </exception>
-    /// <exception cref="SqlBoundDescribeException">MySQL could not describe the command, the statement it would have to run writes, or a described type has no SqlBound-supported mapping.</exception>
+    /// <exception cref="SqlBoundDescribeException">
+    /// MySQL could not describe the command; the text holds no statement; the statement it would have
+    /// to run writes; a described type has no SqlBound-supported mapping; or the connection string
+    /// sets <c>IgnorePrepare=true</c>, which would skip the validation of statements that are not executed.
+    /// </exception>
     public async Task<QueryDescription> DescribeAsync(
         DbConnection connection, string commandText, CancellationToken cancellationToken = default)
     {
@@ -50,13 +55,20 @@ public sealed class MySqlQueryDescriber : IQueryDescriber
 
         if (new MySqlConnectionStringBuilder(mySqlConnection.ConnectionString).IgnorePrepare)
         {
-            throw new InvalidOperationException(
-                "MySqlQueryDescriber requires IgnorePrepare=false: it validates statements it does not run by preparing them.");
+            throw new SqlBoundDescribeException(
+                "MySQL describe requires IgnorePrepare=false in the connection string: it validates the statements it does not run by preparing them.",
+                commandText);
+        }
+
+        var statements = MySqlStatementClassifier.Split(commandText);
+        if (statements.Count == 0)
+        {
+            throw new SqlBoundDescribeException("The command text holds no SQL statement.", commandText);
         }
 
         try
         {
-            var target = await ValidateStatementsAsync(mySqlConnection, commandText, cancellationToken).ConfigureAwait(false);
+            var target = await ValidateStatementsAsync(mySqlConnection, statements, cancellationToken).ConfigureAwait(false);
             await BeginReadOnlyTransactionAsync(mySqlConnection, cancellationToken).ConfigureAwait(false);
             try
             {
@@ -112,10 +124,10 @@ public sealed class MySqlQueryDescriber : IQueryDescriber
     /// data-changing statement inside one.
     /// </summary>
     private static async Task<DescribableStatement?> ValidateStatementsAsync(
-        MySqlConnection connection, string commandText, CancellationToken cancellationToken)
+        MySqlConnection connection, IReadOnlyList<string> statements, CancellationToken cancellationToken)
     {
         DescribableStatement? target = null;
-        foreach (var statement in MySqlStatementClassifier.Split(commandText))
+        foreach (var statement in statements)
         {
             var command = CreateCommand(connection, statement);
             await using (command.ConfigureAwait(false))
