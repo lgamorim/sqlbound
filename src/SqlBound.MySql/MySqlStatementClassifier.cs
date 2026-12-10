@@ -109,8 +109,10 @@ internal static class MySqlStatementClassifier
     }
 
     /// <summary>
-    /// Whether <paramref name="text"/> holds anything but whitespace and comments. A quoted literal
-    /// counts, and so does a <c>/*! … */</c> version comment, which MySQL runs as SQL.
+    /// Whether <paramref name="text"/> holds anything but whitespace, comments and quoted literals.
+    /// A <c>/*! … */</c> version comment counts, since MySQL runs it as SQL. A piece that is only a
+    /// literal does not: MySqlConnector neither prepares nor executes one, so it never reaches the
+    /// server, and text made only of such pieces holds no statement.
     /// </summary>
     private static bool HoldsCode(string text)
     {
@@ -118,7 +120,7 @@ internal static class MySqlStatementClassifier
         while (position < text.Length)
         {
             var current = text[position];
-            if (current is '\'' or '"' or '`' || IsVersionComment(text, position))
+            if (IsVersionComment(text, position))
             {
                 return true;
             }

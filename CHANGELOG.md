@@ -20,8 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Every other statement, and `SELECT … INTO`, is described as producing no
   result set without running. A `SELECT` that would write (through a
   function) now fails to describe with an error that says so. A called
-  procedure that ends the transaction itself (DDL, `COMMIT`, `ROLLBACK`,
-  `START TRANSACTION`) can still run its later writes. `DescribeAsync` now
+  procedure that ends the transaction itself (`COMMIT`, `ROLLBACK`,
+  `START TRANSACTION`, or a statement that commits implicitly, such as DDL)
+  can still run its later writes. `DescribeAsync` now
   throws `InvalidOperationException` on a connection with a transaction in
   progress, including one begun with SQL, and reports a describe error
   (an `error:` line from `prepare`) when the connection string sets

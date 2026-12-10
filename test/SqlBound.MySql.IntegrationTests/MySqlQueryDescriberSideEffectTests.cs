@@ -253,6 +253,7 @@ public sealed class MySqlQueryDescriberSideEffectTests(MySqlFixture fixture)
     [InlineData("-- todo")]
     [InlineData("/* nothing here */ ;")]
     [InlineData("123 +")]
+    [InlineData("'just a literal'")]
     public async Task Should_ThrowDescribeException_When_TextHoldsNoValidStatement(string commandText)
     {
         await using var connection = await fixture.OpenConnectionAsync();
@@ -265,7 +266,8 @@ public sealed class MySqlQueryDescriberSideEffectTests(MySqlFixture fixture)
     [InlineData("SELECT 'a;b' AS v")]
     [InlineData("SELECT 'INTO' AS v")]
     [InlineData("SELECT 'FOR UPDATE' AS v")]
-    [InlineData("SELECT '/*!50000 DELETE */' AS v")]
+    [InlineData("-- /*!50000 DELETE */\nSELECT name AS v FROM {0}")]
+    [InlineData("# /*!50000 DELETE */\nSELECT name AS v FROM {0}")]
     [InlineData("SELECT `name` AS v FROM {0} -- INTO OUTFILE '/tmp/x'")]
     [InlineData("SELECT name AS v FROM {0} /* FOR UPDATE */")]
     [InlineData("SELECT name AS v FROM {0} WHERE name <> 'x; DELETE FROM {0}'")]

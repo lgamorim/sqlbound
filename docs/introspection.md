@@ -181,9 +181,10 @@ real `COM_STMT_EXECUTE` with every parameter NULL. The describer therefore decid
 - **`IgnorePrepare=true` is refused** with a describe error (an `error:` line from `prepare`),
   because it turns `PrepareAsync` into a no-op and statements that are not executed would go
   unvalidated. Text that holds no statement at all, only comments or `;`, is a describe error too.
-- **One gap remains: a called procedure that ends the read-only transaction itself** — with DDL
-  (which commits implicitly), `COMMIT`, `ROLLBACK`, or `START TRANSACTION` — runs every write after
-  that point for real. The describer cannot see inside a procedure without running it. Describing
+- **One gap remains: a called procedure that ends the read-only transaction itself** — with
+  `COMMIT`, `ROLLBACK`, `START TRANSACTION`, or any statement that commits implicitly (DDL,
+  `GRANT`, `ANALYZE TABLE`, `FLUSH`, and the others MySQL lists) — runs every write after that
+  point for real. The describer cannot see inside a procedure without running it. Describing
   a `CALL` also runs the procedure's reads for real. A statement that reads a temporary table
   created by an earlier statement in the same text cannot be described, since the earlier
   statement never runs.
