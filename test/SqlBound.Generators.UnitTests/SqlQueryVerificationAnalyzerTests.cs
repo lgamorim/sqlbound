@@ -148,6 +148,101 @@ public sealed class SqlQueryVerificationAnalyzerTests
     }
 
     [Fact]
+    public async Task Should_ReportNothing_When_PartialMethodHasHandWrittenImplementation()
+    {
+        const string handWrittenSource =
+            """
+            using System.Collections.Generic;
+            using System.Data.Common;
+            using System.Threading.Tasks;
+            using SqlBound;
+
+            namespace App;
+
+            public static partial class ItemQueries
+            {
+                [SqlQuery("SELECT Id FROM dbo.Items")]
+                public static partial Task<IReadOnlyList<int>> GetIdsAsync(DbConnection connection);
+
+                public static partial Task<IReadOnlyList<int>> GetIdsAsync(DbConnection connection) =>
+                    Task.FromResult<IReadOnlyList<int>>([]);
+            }
+            """;
+
+        var diagnostics = await AnalyzerHarness.RunAsync(
+            handWrittenSource, (SnapshotPath(CommandText), MatchingSnapshot));
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData("C:/app/SqlBound.Generators.SqlQueryGenerator/ItemQueries.Impl.cs")]
+    [InlineData("C:/app/Generated/SqlBound.Generators/SqlBound.Generators.SqlQueryGenerator/ItemQueries.Impl.cs")]
+    public async Task Should_ReportNothing_When_HandWrittenImplementationSitsInAGeneratorNamedFolder(string path)
+    {
+        const string definition =
+            """
+            using System.Collections.Generic;
+            using System.Data.Common;
+            using System.Threading.Tasks;
+            using SqlBound;
+
+            namespace App;
+
+            public static partial class ItemQueries
+            {
+                [SqlQuery("SELECT Id FROM dbo.Items")]
+                public static partial Task<IReadOnlyList<int>> GetIdsAsync(DbConnection connection);
+            }
+            """;
+        const string implementation =
+            """
+            using System.Collections.Generic;
+            using System.Data.Common;
+            using System.Threading.Tasks;
+
+            namespace App;
+
+            public static partial class ItemQueries
+            {
+                public static partial Task<IReadOnlyList<int>> GetIdsAsync(DbConnection connection) =>
+                    Task.FromResult<IReadOnlyList<int>>([]);
+            }
+            """;
+
+        var diagnostics = await AnalyzerHarness.RunAsync(
+            [("C:/app/ItemQueries.cs", definition), (path, implementation)],
+            (SnapshotPath(CommandText), MatchingSnapshot));
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task Should_ReportNothing_When_PartialDefinitionHasUsageErrors()
+    {
+        const string nonStaticSource =
+            """
+            using System.Collections.Generic;
+            using System.Data.Common;
+            using System.Threading.Tasks;
+            using SqlBound;
+
+            namespace App;
+
+            public partial class ItemQueries
+            {
+                [SqlQuery("SELECT Id FROM dbo.Items")]
+                public partial Task<IReadOnlyList<int>> GetIdsAsync(DbConnection connection);
+            }
+            """;
+
+        var diagnostics = await AnalyzerHarness.RunAsync(
+            nonStaticSource, (SnapshotPath(CommandText), MatchingSnapshot));
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
     public async Task Should_ReportExecuteResultSet_When_ExecuteSnapshotHasColumns()
     {
         const string executeSource =
@@ -179,5 +274,34 @@ public sealed class SqlQueryVerificationAnalyzerTests
 
         var diagnostic = Assert.Single(diagnostics);
         Assert.Equal("SQLB111", diagnostic.Id);
+    }
+
+    [Fact]
+    public async Task Should_ReportNoResultSet_When_ScalarQueryStatementProducesNoRows()
+    {
+        const string scalarSource =
+            """
+            using System.Data.Common;
+            using System.Threading.Tasks;
+            using SqlBound;
+
+            namespace App;
+
+            public static partial class ItemCommands
+            {
+                [SqlQuery("DELETE FROM dbo.Items")]
+                public static partial Task<int> DeleteAllAsync(DbConnection connection);
+            }
+            """;
+        var snapshot =
+            """
+            { "commandText": "DELETE FROM dbo.Items", "provider": "sqlserver", "columns": [], "parameters": [] }
+            """;
+
+        var diagnostics = await AnalyzerHarness.RunAsync(
+            scalarSource, (SnapshotPath("DELETE FROM dbo.Items"), snapshot));
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("SQLB103", diagnostic.Id);
     }
 }

@@ -10,6 +10,8 @@ namespace SqlBound.Cli.IntegrationTests;
 /// <summary>
 /// Runs the public <see cref="SqlQueryVerificationAnalyzer"/> over a source text with the
 /// snapshot files a real prepare run wrote to disk — the consumer's IDE experience in miniature.
+/// As in a real build, the analyzer sees the compilation after <see cref="SqlQueryGenerator"/>
+/// has added the partial implementations.
 /// </summary>
 internal static class VerificationAnalyzerRunner
 {
@@ -25,10 +27,28 @@ internal static class VerificationAnalyzerRunner
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable));
 
+        var runResult = CSharpGeneratorDriver
+            .Create(new SqlQueryGenerator())
+            .RunGeneratorsAndUpdateCompilation(compilation, out var generatedCompilation, out _)
+            .GetRunResult();
+
+        // Without generated implementations the analyzer would verify bare partial definitions,
+        // which is not the path a real build takes; refuse to report a result for that.
+        var compileErrors = generatedCompilation
+            .GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        if (runResult.GeneratedTrees.IsEmpty || !runResult.Diagnostics.IsEmpty || compileErrors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "The analyzer target must generate cleanly and compile: "
+                + string.Join("; ", runResult.Diagnostics.Concat(compileErrors)));
+        }
+
         var additionalFiles = Directory.GetFiles(snapshotDirectory, "query-*.json")
             .Select(file => (AdditionalText)new FileAdditionalText(file))
             .ToImmutableArray();
-        var withAnalyzers = compilation.WithAnalyzers(
+        var withAnalyzers = generatedCompilation.WithAnalyzers(
             ImmutableArray.Create<DiagnosticAnalyzer>(new SqlQueryVerificationAnalyzer()),
             new AnalyzerOptions(additionalFiles));
         return await withAnalyzers.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
