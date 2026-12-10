@@ -147,10 +147,46 @@ concurrent operations on one connection); the nullability lookup's own command o
 ## MySQL (`SqlBound.MySql`)
 
 MySQL's binary protocol has `COM_STMT_PREPARE`, exposed through MySqlConnector as
-`MySqlCommand.PrepareAsync` plus `CommandBehavior.SchemaOnly` — like the other three providers,
-it never executes the statement. Column fidelity matches Postgres (a real type, including for
-computed and aggregate columns, plus nullability with no extra round-trip); parameter fidelity
-matches SQLite (no real type at all).
+`MySqlCommand.PrepareAsync`, which validates a statement (syntax, tables, columns) without
+running it. Unlike the other three providers, though, MySqlConnector hands back a statement's
+column metadata only by **executing** it: `CommandBehavior.SchemaOnly` on a prepared command is a
+real `COM_STMT_EXECUTE` with every parameter NULL. The describer therefore decides what may run:
+
+- **Every statement is validated, and at most one is executed.** The text is split on top-level
+  `;` (skipping quoted literals and comments) and each statement is prepared. Then only the first
+  statement that can return rows is executed, on its own; its result set is the one a reader of
+  the whole text sees first. So `INSERT …; SELECT LAST_INSERT_ID()` describes the `SELECT` without
+  running the `INSERT`, and `SELECT …; TRUNCATE TABLE t` never runs the `TRUNCATE`.
+- **A statement can return rows** when its leading keyword, after whitespace, opening
+  parentheses, and comments, is `SELECT`, `TABLE`, `VALUES`, `CALL`, `SHOW`, `DESCRIBE`/`DESC`,
+  or `EXPLAIN`, or it is a `WITH` whose main statement is a `SELECT`, `TABLE`, or `VALUES`. A
+  `SELECT … INTO` (a variable, `OUTFILE`, or `DUMPFILE`) sends no rows to the client, so it is
+  not. Neither is a statement that starts with a `/*! … */` version comment, which MySQL runs as
+  SQL. A trailing locking clause (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, with `OF`,
+  `NOWAIT`, or `SKIP LOCKED`) is dropped before executing, since it does not change the columns.
+- **Everything else is described as producing no result set and is never executed:** `INSERT`,
+  `UPDATE`, `DELETE`, `REPLACE`, `TRUNCATE`, other DDL, and `WITH … UPDATE`/`DELETE`.
+- **The executed statement runs inside a read-only transaction that is always rolled back.** A
+  write it attempts fails with MySQL error `1792`, on any storage engine. For a `CALL`, that means
+  the procedure wrote before returning a result set, and it is described as returning no rows. A
+  procedure that returns its result set first and writes afterwards is described from that result
+  set. For any other statement, such as a `SELECT` that calls a function that writes, the describe
+  fails with an error that says so.
+- **The transaction is started with SQL** (`SET TRANSACTION READ ONLY`, then
+  `START TRANSACTION READ ONLY`). MySQL refuses `SET TRANSACTION` while any transaction is in
+  progress, including one begun with SQL or under `autocommit=0` that MySqlConnector cannot see,
+  so the describer throws `InvalidOperationException` instead of silently committing the caller's
+  work. `prepare` always describes on a fresh connection. `SET TRANSACTION` applies to the next
+  transaction only, so the session's own isolation level is left as it was.
+- **`IgnorePrepare=true` is refused**, because it turns `PrepareAsync` into a no-op and statements
+  that are not executed would go unvalidated.
+- **One gap remains:** DDL inside a called procedure commits the read-only transaction implicitly
+  and then runs. Describing a `CALL` also runs the procedure's reads for real. A statement that
+  reads a temporary table created by an earlier statement in the same text cannot be described,
+  since the earlier statement never runs.
+
+Column fidelity matches Postgres (a real type, including for computed and aggregate columns, plus
+nullability with no extra round-trip); parameter fidelity matches SQLite (no real type at all).
 
 ### Mechanism
 
@@ -188,4 +224,7 @@ matches SQLite (no real type at all).
 Unit tests cover the type map and the parameter scanner exhaustively. Integration tests exercise
 the describer against a real MySQL 8.4 started per test run via
 [Testcontainers](https://dotnet.testcontainers.org/), same skip-locally/fail-in-CI policy as the
-other three suites.
+other three suites. `MySqlQueryDescriberSideEffectTests` describes every kind of data-changing
+statement, multi-statement text, `SELECT … INTO OUTFILE`, writing procedures (including one on a
+MyISAM table) and a writing function, and asserts that nothing changed; it also covers
+transactions the caller opened, the session isolation level, and `IgnorePrepare=true`.
