@@ -45,6 +45,35 @@ internal static class ProviderServices
         _ => throw Unsupported(provider),
     };
 
+    /// <summary>
+    /// Names the database a target points at, and the server it is on, for a confirmation prompt.
+    /// Credentials are left out. A SQLite target is named by the full path of its file.
+    /// </summary>
+    public static string Describe(DatabaseTarget target)
+    {
+        switch (target.Provider)
+        {
+            case DatabaseProviders.Sqlite:
+                var dataSource = new SqliteConnectionStringBuilder(target.ConnectionString).DataSource;
+                // SQLite reads only a lower-case "file:" as a URI; any other spelling is a path.
+                var file = dataSource.StartsWith("file:", StringComparison.Ordinal)
+                    || dataSource.StartsWith("|DataDirectory|", StringComparison.OrdinalIgnoreCase)
+                    || dataSource == ":memory:"
+                    ? dataSource
+                    : Path.GetFullPath(dataSource);
+                return $"sqlite database file '{file}'";
+            case DatabaseProviders.Postgres:
+                var postgres = new NpgsqlConnectionStringBuilder(target.ConnectionString);
+                return $"postgres database '{postgres.Database}' on '{postgres.Host}:{postgres.Port}'";
+            case DatabaseProviders.MySql:
+                var mySql = new MySqlConnectionStringBuilder(target.ConnectionString);
+                return $"mysql database '{mySql.Database}' on '{mySql.Server}:{mySql.Port}'";
+            default:
+                var sqlServer = new SqlConnectionStringBuilder(target.ConnectionString);
+                return $"sqlserver database '{sqlServer.InitialCatalog}' on '{sqlServer.DataSource}'";
+        }
+    }
+
     private static NotSupportedException Unsupported(string provider) =>
         new($"the '{provider}' provider is not supported yet.");
 }

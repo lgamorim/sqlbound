@@ -97,9 +97,9 @@ dotnet sqlbound migrate run
 
 | Provider | Migrations transactional? | `database create` / `drop` |
 | --- | --- | --- |
-| SQL Server | Yes | Connects to `master`; `QUOTENAME`-quoted; force-drops open connections |
-| PostgreSQL | Yes | Connects to `postgres`; drops with `WITH (FORCE)` |
-| SQLite | Yes | The `Data Source` file *is* the database: create materializes it, drop deletes it |
+| SQL Server | Yes | Connects to `master`; `QUOTENAME`-quoted; force-drops open connections with `SINGLE_USER` (restoring `MULTI_USER` if the `DROP` fails with an error, though a timeout or cancellation during the `DROP` can leave it `SINGLE_USER`; Azure SQL Database drops directly); names up to 123 characters for create, 128 for drop |
+| PostgreSQL | Yes | Connects to `postgres`; drops with `WITH (FORCE)`, so drop needs **PostgreSQL 13 or later**; names up to 63 bytes |
+| SQLite | Yes | The `Data Source` file *is* the database, resolved as the driver resolves it (`\|DataDirectory\|`, `file:` URIs): create materializes it, drop deletes it with its `-journal`/`-wal`/`-shm` files, but only when it is empty or starts with the SQLite header (so a damaged database can still be dropped, and any other file is refused); in-memory databases are refused |
 | MySQL | **No** — DDL auto-commits, so a failed migration is not rolled back ([ADR 0007](adr/0007-mysql-migrations-not-transactional.md)) | `CREATE`/`DROP DATABASE IF (NOT) EXISTS` from a no-default-database connection |
 
 ### `migrate revert`
@@ -137,14 +137,22 @@ maintenance database (or, for SQLite, acting on the file) to do so:
 ```bash
 export SQLBOUND_DATABASE_URL="sqlserver://sa:password@localhost:1433/myapp?TrustServerCertificate=true"
 dotnet sqlbound database create   # database 'myapp' is ready.
-dotnet sqlbound database drop      # database 'myapp' is dropped.
+dotnet sqlbound database drop
+# Drop sqlserver database 'myapp' on 'localhost,1433'? This cannot be undone. [y/N] y
+# database 'myapp' is dropped.
 ```
 
 - `--connection` overrides `SQLBOUND_DATABASE_URL`.
+- `drop` names the database and its server (never the password) and asks before dropping it; any
+  answer but `y` or `yes` cancels it, with exit code 1. `--yes` (`-y`) drops without asking. When
+  input is not interactive (a script, CI) and `--yes` is absent, `drop` refuses and exits 1, so a
+  stray `SQLBOUND_DATABASE_URL` cannot drop a shared database unattended.
 - Both are idempotent: `create` does nothing if the database exists, `drop` does nothing if it does
-  not. The server providers force out open connections before dropping.
+  not. A `create` that races another `create` of the same database succeeds. The server providers
+  force out open connections before dropping.
 - Identifiers are quoted for the provider, so a database name can never be interpreted as SQL.
-- All providers refuse a connection string that names no database or names a system database. The
-  per-provider mechanics are in the matrix above.
+- All providers refuse a connection string that names no database or names a system database, and
+  SQL Server and PostgreSQL refuse a name longer than the server keeps rather than act on a
+  truncated one. The per-provider mechanics are in the matrix above.
 - `create`/`drop` are administrative operations: the connection must have the privilege to create
   databases (e.g. a privileged/`root` user on the server providers).

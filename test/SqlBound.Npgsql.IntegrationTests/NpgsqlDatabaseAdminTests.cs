@@ -47,6 +47,52 @@ public sealed class NpgsqlDatabaseAdminTests(PostgresFixture fixture)
         await new NpgsqlDatabaseAdmin().DropAsync(ConnectionStringFor($"sqlbound_admin_{Guid.NewGuid():N}"), Token);
     }
 
+    [Fact]
+    public async Task Should_NotThrow_When_CreatesRunConcurrently()
+    {
+        // Concurrent CREATE DATABASEs of one name both pass the existence check, and the losers
+        // fail with 23505 (a unique violation in pg_database) or 42P04 (duplicate_database).
+        for (var round = 0; round < 3; round++)
+        {
+            var name = $"sqlbound_admin_{Guid.NewGuid():N}";
+            var connectionString = ConnectionStringFor(name);
+            var admin = new NpgsqlDatabaseAdmin();
+
+            try
+            {
+                await Task.WhenAll(Enumerable.Range(0, 8).Select(
+                    _ => Task.Run(() => admin.CreateAsync(connectionString, Token))));
+
+                Assert.True(await DatabaseExistsAsync(name));
+            }
+            finally
+            {
+                await admin.DropAsync(connectionString, Token);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Should_CreateDatabase_When_NameIsExactly63Bytes()
+    {
+        var name = $"sqlbound_admin_{Guid.NewGuid():N}".PadRight(63, 'x');
+        var connectionString = ConnectionStringFor(name);
+        var admin = new NpgsqlDatabaseAdmin();
+
+        try
+        {
+            await admin.CreateAsync(connectionString, Token);
+            await admin.CreateAsync(connectionString, Token);
+            Assert.True(await DatabaseExistsAsync(name));
+        }
+        finally
+        {
+            await admin.DropAsync(connectionString, Token);
+        }
+
+        Assert.False(await DatabaseExistsAsync(name));
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private string ConnectionStringFor(string database) =>
