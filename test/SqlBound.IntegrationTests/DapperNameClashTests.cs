@@ -2,8 +2,12 @@ using System.Data;
 using System.Data.Common;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using SqlBound.Introspection;
 using SqlBound.IntegrationTests.ClashSamples;
+using MySqlConnector;
+using Npgsql;
 using SqlBound.Migrations;
 using SqlBound.MySql;
 using SqlBound.Npgsql;
@@ -34,6 +38,17 @@ public sealed class DapperNameClashTests
 
     private static readonly string[] DapperPrefixes = ["Query", "Execute"];
 
+    // The base class, plus each provider's real connection class: those implement interfaces
+    // (ICloneable, for one) that DbConnection does not, and an extension on one of those binds too.
+    private static readonly Type[] Connections =
+    [
+        typeof(DbConnection),
+        typeof(SqlConnection),
+        typeof(NpgsqlConnection),
+        typeof(MySqlConnection),
+        typeof(SqliteConnection),
+    ];
+
     [Fact]
     public void Should_DefineNoDapperNamedExtensionOnAConnection_When_ScanningEveryShippedAssembly()
     {
@@ -49,6 +64,7 @@ public sealed class DapperNameClashTests
 
         Assert.Equal(
             [
+                nameof(SampleExtensions.ExecuteClashOnICloneable),
                 nameof(SampleExtensions.ExecuteClashOnIDbConnection),
                 nameof(SampleExtensions.ExecuteClashOnUnconstrainedGeneric),
                 nameof(SampleExtensions.ExecuteScalarClashOnConnectionConstrainedGeneric),
@@ -80,30 +96,36 @@ public sealed class DapperNameClashTests
 
     private static List<string> FindClashes(IEnumerable<Type> types) =>
         types
-            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
-            .Where(method => method.IsDefined(typeof(ExtensionAttribute), inherit: false))
-            .Where(method => DapperPrefixes.Any(prefix => method.Name.StartsWith(prefix, StringComparison.Ordinal)))
-            .Where(method => ExtendsAConnection(method.GetParameters()[0].ParameterType))
-            .Select(method => $"{method.DeclaringType!.FullName}.{method.Name}")
+            .SelectMany(type => type
+                .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Select(method => (type, method)))
+            .Where(found => found.method.IsDefined(typeof(ExtensionAttribute), inherit: false))
+            .Where(found => DapperPrefixes.Any(prefix => found.method.Name.StartsWith(prefix, StringComparison.Ordinal)))
+            .Where(found => ExtendsAConnection(found.method.GetParameters()[0].ParameterType))
+            .Select(found => $"{found.type.FullName}.{found.method.Name}")
             .ToList();
 
     /// <summary>
     /// Whether some connection can be passed as an extension's receiver: a connection type, a type
-    /// every connection derives from or implements (<see cref="IDbConnection"/>,
-    /// <see cref="IAsyncDisposable"/>, <see cref="object"/>, …), or a type parameter whose every
-    /// constraint a connection can meet, no constraint at all included.
+    /// a connection derives from or implements (<see cref="IDbConnection"/>,
+    /// <see cref="IAsyncDisposable"/>, <see cref="ICloneable"/>, <see cref="object"/>, …), or a type
+    /// parameter whose every constraint one connection can meet, no constraint at all included.
     /// </summary>
-    private static bool ExtendsAConnection(Type receiver)
+    private static bool ExtendsAConnection(Type receiver) =>
+        Connections.Any(connection => Accepts(receiver, connection));
+
+    private static bool Accepts(Type receiver, Type connection)
     {
         if (receiver.IsGenericParameter)
         {
             // Connections are classes, so a struct-constrained parameter (unmanaged included) can
             // never be one; new() is left out, since concrete connections have public constructors.
             return !receiver.GenericParameterAttributes.HasFlag(GenericParameterAttributes.NotNullableValueTypeConstraint)
-                && receiver.GetGenericParameterConstraints().All(ExtendsAConnection);
+                && receiver.GetGenericParameterConstraints().All(constraint => Accepts(constraint, connection));
         }
 
-        return receiver.IsAssignableFrom(typeof(DbConnection)) || typeof(IDbConnection).IsAssignableFrom(receiver);
+        // The second test covers connection types outside the list, such as a third-party provider's.
+        return receiver.IsAssignableFrom(connection) || typeof(IDbConnection).IsAssignableFrom(receiver);
     }
 
     private static string RepositoryRoot()

@@ -17,7 +17,7 @@ public static class SampleExtensions
 
     public static int ExecuteScalarClashOnSqliteConnection(this SqliteConnection receiver) => receiver.GetHashCode();
 
-    public static int ExecuteClashOnUnconstrainedGeneric<T>(this T receiver) => receiver!.GetHashCode();
+    public static int ExecuteClashOnUnconstrainedGeneric<T>(this T receiver) => receiver is null ? 0 : receiver.GetHashCode();
 
     public static int QueryClashOnClassConstrainedGeneric<T>(this T receiver)
         where T : class => receiver.GetHashCode();
@@ -28,6 +28,9 @@ public static class SampleExtensions
     public static int ExecuteScalarClashOnIAsyncDisposable(this IAsyncDisposable receiver) => receiver.GetHashCode();
 
     public static int QueryClashOnObject(this object receiver) => receiver.GetHashCode();
+
+    // ICloneable is implemented by the SQL Server, PostgreSQL and MySQL connections, but not by DbConnection.
+    public static int ExecuteClashOnICloneable(this ICloneable receiver) => receiver.GetHashCode();
 
     public static int QueryFineOnString(this string receiver) => receiver.Length;
 
