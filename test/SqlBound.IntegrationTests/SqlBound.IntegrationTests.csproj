@@ -6,6 +6,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SqlBound\SqlBound.csproj" />
+    <!-- Every shipped runtime assembly, so DapperNameClashTests can scan them all. -->
+    <ProjectReference Include="..\..\src\SqlBound.Introspection\SqlBound.Introspection.csproj" />
+    <ProjectReference Include="..\..\src\SqlBound.Migrations\SqlBound.Migrations.csproj" />
+    <ProjectReference Include="..\..\src\SqlBound.MySql\SqlBound.MySql.csproj" />
+    <ProjectReference Include="..\..\src\SqlBound.Npgsql\SqlBound.Npgsql.csproj" />
+    <ProjectReference Include="..\..\src\SqlBound.Sqlite\SqlBound.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\SqlBound.SqlServer\SqlBound.SqlServer.csproj" />
     <!-- Analyzer-only reference: the same shape consumers get from the package's analyzers/dotnet/cs. -->
     <ProjectReference Include="..\..\src\SqlBound.Generators\SqlBound.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <!--
