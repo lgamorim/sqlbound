@@ -170,7 +170,10 @@ internal static class ProjectCompiler
         }
         catch (OperationCanceledException)
         {
+            // Kill only asks the process to end. Wait until it has, so a cancelled run leaves no
+            // MSBuild behind still holding the project's files or folder.
             process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
 
