@@ -14,13 +14,20 @@ namespace SqlBound.Cli;
 /// The <c>prepare</c> workflow: discover command texts, describe each against the database, and
 /// reconcile <c>.sqlbound/</c> (or, with <c>--check</c>, report what a run would
 /// change). Exit codes: 0 success, 1 discovery/describe/connection failure, 2 snapshot drift
-/// under <c>--check</c>. A run with describe failures never touches disk — pruning based on a
-/// partial result would delete the snapshots of the very queries that failed.
+/// under <c>--check</c>. A run with discovery or describe failures never touches disk — pruning
+/// based on a partial result would delete the snapshots of the very queries that failed — and
+/// neither does a run whose <c>.sqlbound/</c> folder holds another provider's snapshots, since
+/// it would prune those too.
 /// </summary>
 internal static class PrepareRunner
 {
     public static async Task<int> RunAsync(
-        string projectDirectory, string databaseValue, bool check, TextWriter output, CancellationToken cancellationToken)
+        string projectFile,
+        string databaseValue,
+        bool check,
+        string? configuration,
+        TextWriter output,
+        CancellationToken cancellationToken)
     {
         DatabaseTarget target;
         try
@@ -33,10 +40,41 @@ internal static class PrepareRunner
             return 1;
         }
 
-        var discovery = QueryDiscovery.DiscoverFromDirectory(projectDirectory);
-        foreach (var warning in discovery.Warnings)
+        DiscoveryResult discovery;
+        try
         {
-            output.WriteLine($"warning: {warning}");
+            discovery = await QueryDiscovery.DiscoverProjectAsync(projectFile, configuration, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ProjectLoadException exception)
+        {
+            output.WriteLine($"error: {exception.Message}");
+            return 1;
+        }
+
+        if (discovery.Errors.Count > 0)
+        {
+            foreach (var error in discovery.Errors)
+            {
+                output.WriteLine($"error: {error}");
+            }
+
+            output.WriteLine($"prepare failed: {discovery.Errors.Count} queries could not be read; no snapshots were written.");
+            return 1;
+        }
+
+        var snapshotDirectory = Path.Combine(Path.GetDirectoryName(projectFile)!, SnapshotStore.DirectoryName); // A resolved project file always has a directory.
+        var otherProviders = SnapshotStore.FindOtherProviders(snapshotDirectory, target.Provider);
+        if (otherProviders.Count > 0)
+        {
+            foreach (var (fileName, provider) in otherProviders)
+            {
+                output.WriteLine($"error: {fileName} was prepared for '{provider}', but this run targets '{target.Provider}'.");
+            }
+
+            output.WriteLine(
+                $"prepare failed: {snapshotDirectory} holds another provider's snapshots, so it may be shared with another project; " +
+                "give each project its own .sqlbound/ folder, or delete this one to prepare it afresh.");
+            return 1;
         }
 
         var connection = ProviderServices.CreateConnection(target);
@@ -79,7 +117,6 @@ internal static class PrepareRunner
                 return 1;
             }
 
-            var snapshotDirectory = Path.Combine(projectDirectory, SnapshotStore.DirectoryName);
             if (check)
             {
                 var difference = SnapshotStore.Compare(snapshotDirectory, desired);

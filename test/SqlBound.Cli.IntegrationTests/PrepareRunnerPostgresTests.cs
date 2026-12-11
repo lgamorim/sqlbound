@@ -40,9 +40,10 @@ public sealed class PrepareRunnerPostgresTests(PreparePostgresFixture fixture)
 
         await using var output = new StringWriter();
         var exitCode = await PrepareRunner.RunAsync(
-            _project.FullName,
+            TestProject.Write(_project),
             fixture.GetConnectionUrl(),
             check: false,
+            configuration: null,
             output,
             TestContext.Current.CancellationToken);
 

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace SqlBound.Cli;
 
 /// <summary>
@@ -11,11 +13,52 @@ internal static class SnapshotStore
 {
     public const string DirectoryName = ".sqlbound";
 
+    /// <summary>
+    /// The snapshot files already in the directory that were prepared for another provider, with
+    /// that provider. A file whose provider cannot be read is not counted: reconciling replaces or
+    /// prunes it like any other stale snapshot.
+    /// </summary>
+    public static IReadOnlyList<(string FileName, string Provider)> FindOtherProviders(string snapshotDirectory, string provider)
+    {
+        if (!Directory.Exists(snapshotDirectory))
+        {
+            return [];
+        }
+
+        var others = new List<(string FileName, string Provider)>();
+        foreach (var path in Directory.GetFiles(snapshotDirectory, "query-*.json").Order(StringComparer.Ordinal))
+        {
+            if (ReadProvider(path) is { } other && other != provider)
+            {
+                others.Add((Path.GetFileName(path), other));
+            }
+        }
+
+        return others;
+    }
+
     public static SnapshotDifference Compare(string snapshotDirectory, IReadOnlyDictionary<string, string> desired) =>
         Reconcile(snapshotDirectory, desired, apply: false);
 
     public static SnapshotDifference Apply(string snapshotDirectory, IReadOnlyDictionary<string, string> desired) =>
         Reconcile(snapshotDirectory, desired, apply: true);
+
+    private static string? ReadProvider(string path)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("provider", out var provider)
+                && provider.ValueKind == JsonValueKind.String
+                ? provider.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private static SnapshotDifference Reconcile(
         string snapshotDirectory, IReadOnlyDictionary<string, string> desired, bool apply)

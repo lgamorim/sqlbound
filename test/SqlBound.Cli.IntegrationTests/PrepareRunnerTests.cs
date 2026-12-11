@@ -126,9 +126,10 @@ public sealed class PrepareRunnerTests(PrepareSqlServerFixture fixture)
     {
         await using var output = new StringWriter();
         var exitCode = await PrepareRunner.RunAsync(
-            _project.FullName,
+            TestProject.Write(_project),
             fixture.GetConnectionString(),
             check,
+            configuration: null,
             output,
             TestContext.Current.CancellationToken);
         return (exitCode, output.ToString());

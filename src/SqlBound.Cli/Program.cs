@@ -3,11 +3,15 @@ using SqlBound.Cli;
 
 var projectOption = new Option<string>("--project")
 {
-    Description = "The project directory to scan for [SqlQuery]/[SqlExecute] methods (default: current directory).",
+    Description = "The .csproj to prepare, or the directory holding it (default: the current directory, which must hold exactly one .csproj).",
 };
 var connectionOption = new Option<string?>("--connection")
 {
     Description = $"Connection string, sqlserver:// URL, sqlite:// URL, postgresql:// URL, or mysql:// URL (default: the {DatabaseUrl.EnvironmentVariable} environment variable).",
+};
+var configurationOption = new Option<string?>("--configuration", "-c")
+{
+    Description = "The build configuration whose #if symbols and references prepare reads, as for dotnet build (default: the project's, normally Debug).",
 };
 var checkOption = new Option<bool>("--check")
 {
@@ -20,6 +24,7 @@ var prepareCommand = new Command(
 {
     projectOption,
     connectionOption,
+    configurationOption,
     checkOption,
 };
 prepareCommand.SetAction(async (parseResult, cancellationToken) =>
@@ -32,10 +37,22 @@ prepareCommand.SetAction(async (parseResult, cancellationToken) =>
         return 1;
     }
 
+    string projectFile;
+    try
+    {
+        projectFile = ProjectFile.Resolve(parseResult.GetValue(projectOption), Directory.GetCurrentDirectory());
+    }
+    catch (ArgumentException exception)
+    {
+        Console.Error.WriteLine($"error: {exception.Message}");
+        return 1;
+    }
+
     return await PrepareRunner.RunAsync(
-        parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
+        projectFile,
         databaseValue,
         parseResult.GetValue(checkOption),
+        parseResult.GetValue(configurationOption),
         Console.Out,
         cancellationToken);
 });

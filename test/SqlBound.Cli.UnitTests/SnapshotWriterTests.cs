@@ -101,4 +101,36 @@ public sealed class SnapshotWriterTests
         Assert.Equal($"query-{Generators.SnapshotKey.Compute(commandText)}.json", fileName);
         Assert.Matches("^query-[0-9a-f]{64}\\.json$", fileName);
     }
+
+    [Fact]
+    public void Should_GiveTheSameFileName_When_CommandTextDiffersOnlyInLineEndings()
+    {
+        // A Windows checkout keeps CRLF inside multi-line literals and a Linux one keeps LF; both
+        // must pair with the same committed snapshot.
+        var crlf = SnapshotWriter.FileName("SELECT Id\r\nFROM dbo.Items");
+        var lf = SnapshotWriter.FileName("SELECT Id\nFROM dbo.Items");
+
+        Assert.Equal(lf, crlf);
+        Assert.Equal($"query-{Generators.SnapshotKey.Compute("SELECT Id\r\nFROM dbo.Items")}.json", crlf);
+    }
+
+    [Fact]
+    public void Should_KeepTheKeyOfLfOnlyText_When_NormalizingLineEndings()
+    {
+        // Snapshots already prepared from LF text stay valid.
+        const string commandText = "SELECT Id\nFROM dbo.Items";
+        var expected = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(commandText))).ToLowerInvariant();
+
+        Assert.Equal($"query-{expected}.json", SnapshotWriter.FileName(commandText));
+    }
+
+    [Fact]
+    public void Should_StoreLfCommandText_When_TheSourceUsesCrlf()
+    {
+        var serialized = SnapshotWriter.Serialize(
+            "SELECT Id\r\nFROM dbo.Items", new QueryDescription([], []), DatabaseProviders.SqlServer);
+
+        Assert.Contains("\"commandText\": \"SELECT Id\\nFROM dbo.Items\"", serialized);
+    }
 }
