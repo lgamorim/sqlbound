@@ -69,6 +69,23 @@ public sealed class SqlQueryVerificationAnalyzerTests
     }
 
     [Fact]
+    public async Task Should_ReportNothing_When_TheSourceHasCrlfAndTheSnapshotWasPreparedFromLf()
+    {
+        // The same verbatim literal on a Windows checkout (CRLF) and a Linux one (LF).
+        var crlfSource = Source.Replace(
+            "[SqlQuery(\"SELECT Id, Name FROM dbo.Items WHERE Id = @id\")]",
+            "[SqlQuery(@\"SELECT Id, Name\r\nFROM dbo.Items WHERE Id = @id\")]");
+        const string lfCommandText = "SELECT Id, Name\nFROM dbo.Items WHERE Id = @id";
+        var snapshot = MatchingSnapshot.Replace(
+            "\"commandText\": \"SELECT Id, Name FROM dbo.Items WHERE Id = @id\"",
+            "\"commandText\": \"SELECT Id, Name\\nFROM dbo.Items WHERE Id = @id\"");
+
+        var diagnostics = await AnalyzerHarness.RunAsync(crlfSource, (SnapshotPath(lfCommandText), snapshot));
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
     public async Task Should_ReportMissingSnapshot_When_ProjectHasSnapshotsButNotForThisQuery()
     {
         var diagnostics = await AnalyzerHarness.RunAsync(
@@ -79,6 +96,20 @@ public sealed class SqlQueryVerificationAnalyzerTests
         var diagnostic = Assert.Single(diagnostics);
         Assert.Equal("SQLB101", diagnostic.Id);
         Assert.Contains("GetItemsAsync", diagnostic.GetMessage());
+    }
+
+    [Theory]
+    [InlineData("C:/repo/.SqlBound/")]
+    [InlineData(".SQLBOUND/")]
+    public async Task Should_OptIn_When_TheSnapshotFolderIsSpelledInAnotherCase(string folder)
+    {
+        // Windows and macOS folders are case-insensitive, so .SqlBound is the same folder there.
+        var diagnostics = await AnalyzerHarness.RunAsync(
+            Source,
+            ($"{folder}query-{SnapshotKey.Compute("SELECT 1")}.json",
+                """{ "commandText": "SELECT 1", "provider": "sqlserver", "columns": [], "parameters": [] }"""));
+
+        Assert.Equal("SQLB101", Assert.Single(diagnostics).Id);
     }
 
     [Fact]

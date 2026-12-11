@@ -5,108 +5,112 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace SqlBound.Cli;
 
 /// <summary>
-/// Finds <c>[SqlQuery]</c>/<c>[SqlExecute]</c> command texts by walking C# syntax — no project
-/// compilation, so discovery is fast and needs no build. The trade-off (documented): command
-/// texts must be inline string literals (regular, verbatim, or raw, optionally concatenated);
-/// SQL referenced through a <c>const</c> is reported as a warning instead of silently missed.
+/// Finds <c>[SqlQuery]</c>/<c>[SqlExecute]</c> command texts in a compilation of the project, the
+/// way the analyzer reads them: the attribute must bind to SqlBound's own type, and the command
+/// text is the compiler's constant value of its argument, so literals, <c>const</c>s,
+/// <c>nameof</c> and constant interpolated strings all work, and an <c>#if</c> follows the
+/// build's symbols. A query discovery cannot read is an error, never a silent skip: a skipped
+/// query would get no snapshot, and its old one would be pruned.
 /// </summary>
 internal static class QueryDiscovery
 {
-    public static DiscoveryResult DiscoverFromDirectory(string directory)
-    {
-        var queries = new List<DiscoveredQuery>();
-        var warnings = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(directory, file);
-            var segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (segments.Any(segment => segment is "bin" or "obj"))
-            {
-                continue;
-            }
+    private const string QueryAttributeName = "SqlBound.SqlQueryAttribute";
+    private const string ExecuteAttributeName = "SqlBound.SqlExecuteAttribute";
 
-            var result = DiscoverFromSource(File.ReadAllText(file), relative);
-            queries.AddRange(result.Queries);
-            warnings.AddRange(result.Warnings);
+    /// <summary>
+    /// Discovers every query in the project, across all its target frameworks: a query compiled
+    /// for any one of them needs a snapshot.
+    /// </summary>
+    public static async Task<DiscoveryResult> DiscoverProjectAsync(
+        string projectFile, string? configuration, CancellationToken cancellationToken)
+    {
+        var projectDirectory = Path.GetDirectoryName(projectFile)!; // A resolved project file always has a directory.
+        var queries = new List<DiscoveredQuery>();
+        var errors = new List<string>();
+        foreach (var compilation in await ProjectCompiler.CompileAsync(projectFile, configuration, cancellationToken).ConfigureAwait(false))
+        {
+            var result = Discover(compilation, projectDirectory);
+            queries.AddRange(result.Queries.Except(queries));
+            errors.AddRange(result.Errors.Except(errors, StringComparer.Ordinal));
         }
 
-        return new DiscoveryResult(queries, warnings);
+        return new DiscoveryResult(queries, errors);
     }
 
-    public static DiscoveryResult DiscoverFromSource(string source, string filePath)
+    public static DiscoveryResult Discover(CSharpCompilation compilation, string projectDirectory)
     {
         var queries = new List<DiscoveredQuery>();
-        var warnings = new List<string>();
-        var root = CSharpSyntaxTree.ParseText(source).GetRoot();
-        foreach (var attribute in root.DescendantNodes().OfType<AttributeSyntax>())
+        var errors = new List<string>();
+        foreach (var tree in compilation.SyntaxTrees)
         {
-            var isExecute = false;
-            switch (UnqualifiedName(attribute))
+            var model = compilation.GetSemanticModel(tree);
+            var filePath = Path.GetRelativePath(projectDirectory, tree.FilePath);
+            var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>();
+            foreach (var method in methods.Where(method => method.AttributeLists.Count > 0))
             {
-                case "SqlQuery" or "SqlQueryAttribute":
-                    break;
-                case "SqlExecute" or "SqlExecuteAttribute":
-                    isExecute = true;
-                    break;
-                default:
-                    continue;
-            }
+                var methodName = method.Identifier.ValueText;
+                foreach (var attribute in method.AttributeLists.SelectMany(list => list.Attributes))
+                {
+                    var symbol = model.GetSymbolInfo(attribute);
+                    var attributeType = (symbol.Symbol ?? symbol.CandidateSymbols.FirstOrDefault())?.ContainingType;
+                    if (attributeType is null)
+                    {
+                        if (UnqualifiedName(attribute) is "SqlQuery" or "SqlQueryAttribute" or "SqlExecute" or "SqlExecuteAttribute")
+                        {
+                            errors.Add(
+                                $"{filePath}: the [{attribute.Name}] attribute on '{methodName}' does not resolve to SqlBound's; " +
+                                "check that the project restores and references SqlBound.");
+                        }
 
-            if (attribute.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { } method)
-            {
-                continue;
-            }
+                        continue;
+                    }
 
-            var argument = attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression;
-            if (argument is not null && TryGetLiteralText(argument, out var commandText))
-            {
-                queries.Add(new DiscoveredQuery(commandText, method.Identifier.ValueText, filePath, isExecute));
-            }
-            else
-            {
-                warnings.Add(
-                    $"{filePath}: the command text of '{method.Identifier.ValueText}' is not a string literal; " +
-                    "prepare cannot describe it.");
+                    var attributeName = attributeType.ToDisplayString();
+                    if (attributeName is not (QueryAttributeName or ExecuteAttributeName))
+                    {
+                        continue;
+                    }
+
+                    var argument = attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression;
+                    var constant = argument is null ? default : model.GetConstantValue(argument);
+                    if (constant is { HasValue: true, Value: null })
+                    {
+                        // A null command text is the generator's SQLB001, like a blank one.
+                        continue;
+                    }
+
+                    if (constant is not { HasValue: true, Value: string commandText })
+                    {
+                        errors.Add(
+                            $"{filePath}: the command text of '{methodName}' is not a constant string the compiler can read; " +
+                            "prepare cannot describe it. (Prepare runs no source generators, so a constant one emits cannot be read.)");
+                        continue;
+                    }
+
+                    // A blank command text is the generator's SQLB001; the analyzer verifies nothing for it.
+                    if (!string.IsNullOrWhiteSpace(commandText))
+                    {
+                        queries.Add(new DiscoveredQuery(
+                            SnapshotKey.NormalizeLineEndings(commandText), methodName, filePath, attributeName == ExecuteAttributeName));
+                    }
+                }
             }
         }
 
-        return new DiscoveryResult(queries, warnings);
+        return new DiscoveryResult(queries, errors);
     }
 
     private static string UnqualifiedName(AttributeSyntax attribute) => attribute.Name switch
     {
         QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+        AliasQualifiedNameSyntax aliased => aliased.Name.Identifier.ValueText,
         SimpleNameSyntax simple => simple.Identifier.ValueText,
         _ => string.Empty,
     };
-
-    private static bool TryGetLiteralText(ExpressionSyntax expression, out string text)
-    {
-        switch (expression)
-        {
-            case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression):
-                text = literal.Token.ValueText;
-                return true;
-            case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression):
-                if (TryGetLiteralText(binary.Left, out var left) && TryGetLiteralText(binary.Right, out var right))
-                {
-                    text = left + right;
-                    return true;
-                }
-
-                text = string.Empty;
-                return false;
-            case ParenthesizedExpressionSyntax parenthesized:
-                return TryGetLiteralText(parenthesized.Expression, out text);
-            default:
-                text = string.Empty;
-                return false;
-        }
-    }
 }
 
-/// <summary>One discovered query: its command text and where it was declared.</summary>
+/// <summary>One discovered query: its command text (line endings normalized) and where it was declared.</summary>
 internal sealed record DiscoveredQuery(string CommandText, string MethodName, string FilePath, bool IsExecute);
 
-/// <summary>Everything one discovery pass found: queries plus warnings for SQL it had to skip.</summary>
-internal sealed record DiscoveryResult(IReadOnlyList<DiscoveredQuery> Queries, IReadOnlyList<string> Warnings);
+/// <summary>Everything one discovery pass found: queries, plus errors for queries it could not read.</summary>
+internal sealed record DiscoveryResult(IReadOnlyList<DiscoveredQuery> Queries, IReadOnlyList<string> Errors);

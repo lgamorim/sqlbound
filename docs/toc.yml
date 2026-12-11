@@ -32,3 +32,5 @@
       href: adr/0007-mysql-migrations-not-transactional.md
     - name: 0008 — API stability and shipping
       href: adr/0008-api-stability-and-shipping.md
+    - name: 0009 — Prepare discovers queries from a compilation
+      href: adr/0009-prepare-discovers-queries-from-a-compilation.md

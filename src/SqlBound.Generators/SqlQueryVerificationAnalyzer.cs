@@ -67,7 +67,9 @@ public sealed class SqlQueryVerificationAnalyzer : DiagnosticAnalyzer
         foreach (var file in additionalFiles)
         {
             var normalizedPath = file.Path.Replace('\\', '/');
-            if (!normalizedPath.Contains("/.sqlbound/") && !normalizedPath.StartsWith(".sqlbound/", StringComparison.Ordinal))
+            // Case-insensitive: on Windows and macOS a .SqlBound folder is the same folder.
+            if (normalizedPath.IndexOf("/.sqlbound/", StringComparison.OrdinalIgnoreCase) < 0
+                && !normalizedPath.StartsWith(".sqlbound/", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -176,7 +178,8 @@ public sealed class SqlQueryVerificationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (entry.Snapshot is null || entry.Snapshot.CommandText != model.CommandText)
+        if (entry.Snapshot is null
+            || SnapshotKey.NormalizeLineEndings(entry.Snapshot.CommandText) != SnapshotKey.NormalizeLineEndings(model.CommandText))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 SqlVerificationDiagnostics.SnapshotInvalidOrStale, location, entry.FileName));

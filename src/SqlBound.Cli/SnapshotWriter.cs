@@ -18,7 +18,7 @@ internal static class SnapshotWriter
     {
         var builder = new StringBuilder();
         builder.Append("{\n");
-        builder.Append($"  \"commandText\": {Quote(commandText)},\n");
+        builder.Append($"  \"commandText\": {Quote(SnapshotKey.NormalizeLineEndings(commandText))},\n");
         builder.Append($"  \"provider\": {Quote(provider)},\n");
 
         if (description.Columns.Count == 0)

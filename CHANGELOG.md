@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--yes` (`-y`) drops without asking. **Scripts that call `database drop`
   must now pass `--yes`**: without it, `drop` refuses and exits 1 when input
   is not interactive.
+- `sqlbound prepare` now compiles the project the way the build does
+  instead of reading its `.cs` files as plain text. `--project` takes a
+  `.csproj`, or a directory holding exactly one (the current directory by
+  default); a directory with none or several is an error, where it used to
+  write a `.sqlbound/` that no build reads, and so is a project that shares
+  its folder with another `.csproj`, since both builds read the one
+  `.sqlbound/` there. A new `--configuration` (`-c`) option picks the build
+  configuration, as for `dotnet build`. Prepare restores the project, builds
+  the projects it references and asks MSBuild for its inputs, so it needs a
+  restorable project and the .NET 8 SDK or later, and it takes a second or
+  two per target framework. A command text from a constant that a source
+  generator emits cannot be read. See ADR 0009.
 
 ### Removed
 
@@ -82,6 +94,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   build; re-run `sqlbound prepare` and fix the reported declarations. A
   hand-written implementation of a `[SqlQuery]` method still gets only
   `SQLB001`.
+
+- `sqlbound prepare` and the analyzer now agree on which queries exist and
+  what each one's snapshot is, where they disagreed in ways that left a
+  `SQLB101` that re-running `prepare` never cleared:
+  - The snapshot key, and the analyzer's comparison with a snapshot, turn
+    CRLF into LF first, so a multi-line query prepared on a Windows checkout
+    matches on a Linux one. Snapshots of single-line queries, and any
+    prepared from LF text, keep their keys; re-run `prepare` once if
+    snapshots were prepared from CRLF text.
+  - A command text held in a `const` (in a referenced project too, `internal`
+    ones through `InternalsVisibleTo` included), built with `nameof`, or
+    written as a constant interpolated string is prepared, instead of
+    skipped with a warning. A query under `#if` is prepared when any target framework
+    compiles it, where it was dropped without a word. Only attributes that
+    bind to SqlBound's own are read, so a using alias works and another
+    library's `SqlQuery` is ignored. Files are decoded as the compiler
+    decodes them, so a code page 1252 file without a byte order mark gives
+    the same text as the compiler on that machine.
+  - A query prepare cannot read now stops the run with exit 1 before
+    anything is written. It used to be skipped, its snapshot pruned as
+    orphaned, and the run reported success.
+  - A `.sqlbound/` folder holding snapshots prepared for another provider
+    (two projects sharing one folder) now stops the run with exit 1 instead
+    of pruning them.
+  - The analyzer recognises the snapshot folder in any letter case, so a
+    `.SqlBound` folder on Windows no longer turns verification off.
 
 ### Security
 

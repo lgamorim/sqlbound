@@ -40,9 +40,10 @@ public sealed class PrepareRunnerMySqlTests(PrepareMySqlFixture fixture)
 
         await using var output = new StringWriter();
         var exitCode = await PrepareRunner.RunAsync(
-            _project.FullName,
+            TestProject.Write(_project),
             fixture.GetConnectionUrl(),
             check: false,
+            configuration: null,
             output,
             TestContext.Current.CancellationToken);
 
@@ -62,9 +63,10 @@ public sealed class PrepareRunnerMySqlTests(PrepareMySqlFixture fixture)
 
         await using var output = new StringWriter();
         var exitCode = await PrepareRunner.RunAsync(
-            _project.FullName,
+            TestProject.Write(_project),
             fixture.GetConnectionUrl() + "?IgnorePrepare=true",
             check: false,
+            configuration: null,
             output,
             TestContext.Current.CancellationToken);
 

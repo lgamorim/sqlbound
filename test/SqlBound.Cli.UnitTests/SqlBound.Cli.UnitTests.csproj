@@ -7,6 +7,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SqlBound.Cli\SqlBound.Cli.csproj" />
     <ProjectReference Include="..\..\src\SqlBound.Generators\SqlBound.Generators.csproj" />
+    <!-- QueryDiscoveryTests compiles sample sources against the real attributes. -->
+    <ProjectReference Include="..\..\src\SqlBound\SqlBound.csproj" />
   </ItemGroup>
 
   <ItemGroup>
