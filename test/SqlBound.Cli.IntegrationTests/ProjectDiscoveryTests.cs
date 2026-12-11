@@ -204,6 +204,65 @@ public sealed class ProjectDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_Throw_When_ACompileItemDoesNotExist()
+    {
+        // A file a build target writes into obj/ exists only after a build; skipping it would
+        // prune the snapshots of the queries it holds.
+        var projectFile = TestProject.Write(_project, items: """<Compile Include="obj/Generated.cs" />""");
+        Write("ItemQueries.cs", "public static class ItemQueries { }");
+
+        var exception = await Assert.ThrowsAsync<ProjectLoadException>(
+            () => QueryDiscovery.DiscoverProjectAsync(projectFile, configuration: null, TestContext.Current.CancellationToken));
+
+        Assert.Contains("Generated.cs", exception.Message);
+        Assert.Contains("build", exception.Message);
+    }
+
+    [Fact]
+    public async Task Should_ParseWithTheNewestSyntax_When_TheProjectsLangVersionIsUnknownToTheTool()
+    {
+        var projectFile = TestProject.Write(_project, items: "</ItemGroup><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup><ItemGroup>");
+        Write("ItemQueries.cs",
+            """
+            using SqlBound;
+
+            public static partial class ItemQueries
+            {
+                [SqlQuery("SELECT 1")]
+                public static partial Task<int> OneAsync(System.Data.Common.DbConnection connection);
+            }
+            """);
+
+        var result = await QueryDiscovery.DiscoverProjectAsync(projectFile, configuration: null, TestContext.Current.CancellationToken);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal("SELECT 1", Assert.Single(result.Queries).CommandText);
+    }
+
+    [Fact]
+    public async Task Should_Throw_When_TheProjectNamesNoTargetFramework()
+    {
+        var projectFile = Path.Combine(_project.FullName, "NoFramework.csproj");
+        File.WriteAllText(projectFile, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework></TargetFramework></PropertyGroup></Project>""");
+
+        var exception = await Assert.ThrowsAsync<ProjectLoadException>(
+            () => QueryDiscovery.DiscoverProjectAsync(projectFile, configuration: null, TestContext.Current.CancellationToken));
+
+        Assert.Contains("NoFramework.csproj", exception.Message);
+    }
+
+    [Fact]
+    public async Task Should_StopAndCancel_When_TheTokenIsCancelledWhileMSBuildRuns()
+    {
+        var projectFile = TestProject.Write(_project, targetFrameworks: "net8.0;net10.0");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cancellation.CancelAfter(TimeSpan.FromMilliseconds(300));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => QueryDiscovery.DiscoverProjectAsync(projectFile, configuration: null, cancellation.Token));
+    }
+
+    [Fact]
     public async Task Should_ThrowWithMSBuildsOutput_When_TheProjectCannotBeEvaluated()
     {
         var projectFile = Path.Combine(_project.FullName, "Broken.csproj");

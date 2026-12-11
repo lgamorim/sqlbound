@@ -77,9 +77,11 @@ internal static class ProjectCompiler
     {
         var properties = inputs.GetProperty("Properties");
         var items = inputs.GetProperty("Items");
+        // A LangVersion newer than this Roslyn knows gets the newest syntax it has; a file that
+        // still does not parse is reported by discovery rather than read partially.
         var languageVersion = LanguageVersionFacts.TryParse(properties.GetProperty("LangVersion").GetString(), out var parsed)
             ? parsed
-            : LanguageVersion.Default;
+            : LanguageVersion.Preview;
         var parseOptions = new CSharpParseOptions(
             languageVersion,
             preprocessorSymbols: (properties.GetProperty("DefineConstants").GetString() ?? string.Empty)
@@ -89,12 +91,15 @@ internal static class ProjectCompiler
         var trees = new List<SyntaxTree>();
         foreach (var path in FullPaths(items, "Compile"))
         {
-            // A Compile item whose file is missing (output a build target would generate) holds no query.
-            if (File.Exists(path))
+            // A file a build target writes exists only after a build, and may hold queries.
+            if (!File.Exists(path))
             {
-                var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-                trees.Add(CSharpSyntaxTree.ParseText(SourceDecoder.Decode(bytes, codePage), parseOptions, path, cancellationToken: cancellationToken));
+                throw new ProjectLoadException(
+                    $"the compile item '{path}' does not exist; a build target probably generates it, so build the project before running prepare.");
             }
+
+            var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+            trees.Add(CSharpSyntaxTree.ParseText(SourceDecoder.Decode(bytes, codePage), parseOptions, path, cancellationToken: cancellationToken));
         }
 
         var references = new List<MetadataReference>();

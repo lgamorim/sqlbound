@@ -138,6 +138,22 @@ public sealed class PrepareRunnerSqliteTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_ReplaceTheSnapshot_When_ItsProviderCannotBeRead()
+    {
+        // An unreadable snapshot belongs to no provider: it is stale, not another project's.
+        WriteSource(Source);
+        Directory.CreateDirectory(SnapshotDirectory);
+        var broken = Path.Combine(SnapshotDirectory, $"query-{new string('b', 64)}.json");
+        File.WriteAllText(broken, "{ not json");
+
+        var (exitCode, output) = await RunPrepareAsync();
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("1 removed", output);
+        Assert.False(File.Exists(broken));
+    }
+
+    [Fact]
     public async Task Should_ExitOne_When_MSBuildCannotEvaluateTheProject()
     {
         WriteSource(Source);

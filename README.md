@@ -135,6 +135,7 @@ Architectural decisions are recorded as ADRs in [docs/adr/](docs/adr/):
 - [0006](docs/adr/0006-migration-file-format.md) — migrations are paired up/down SQL files with a timestamp version and a checksummed ledger
 - [0007](docs/adr/0007-mysql-migrations-not-transactional.md) — MySQL migrations are not transactional, because MySQL commits DDL implicitly
 - [0008](docs/adr/0008-api-stability-and-shipping.md) — the 1.0 public-API stability commitment, strong-naming, package signing, and the documentation site
+- [0009](docs/adr/0009-prepare-discovers-queries-from-a-compilation.md) — `prepare` finds queries in a compilation of the project, built from MSBuild's own inputs, so it agrees with the analyzer
 
 ## Performance
 

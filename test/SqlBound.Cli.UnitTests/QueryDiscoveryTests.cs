@@ -280,6 +280,29 @@ public sealed class QueryDiscoveryTests
     }
 
     [Fact]
+    public void Should_ReportAnError_When_AFileDoesNotParse()
+    {
+        // An unbalanced brace hides the second method from the syntax tree; skipping it silently
+        // would prune its snapshot.
+        var result = Discover(
+            """
+            using SqlBound;
+
+            public static partial class ItemQueries
+            {
+                public static void Broken() {
+
+                [SqlQuery("SELECT 2")]
+                public static partial Task<int> SecondAsync(DbConnection connection);
+            }
+            """);
+
+        var error = Assert.Single(result.Errors);
+        Assert.StartsWith("ItemQueries.cs", error);
+        Assert.Contains("does not parse", error);
+    }
+
+    [Fact]
     public void Should_ReportAnError_When_TheAttributeCannotBeResolved()
     {
         // Without a SqlBound reference (an unrestored project) the attribute binds to nothing, and

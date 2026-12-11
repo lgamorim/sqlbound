@@ -42,9 +42,10 @@ dotnet sqlbound prepare --project src/MyApp
   `query-<sha256>.json` per query, keyed by the hash of the command text with CRLF line endings
   turned into LF (so Windows and Linux checkouts agree), with orphaned files pruned.
   **Commit the `.sqlbound/` directory.**
-- A run that cannot read a query (an attribute that does not resolve, or a command text that is
-  not a constant prepare can read) or cannot describe one exits 1 and writes nothing, so a
-  broken query can never prune or overwrite the last good snapshots.
+- A run that cannot read a query (an attribute that does not resolve, a command text that is
+  not a constant prepare can read, a file that does not parse, or a compile item a build has not
+  generated yet) or cannot describe one exits 1 and writes nothing, so a broken query can never
+  prune or overwrite the last good snapshots.
 - Each project needs its own `.sqlbound/` folder. A run whose folder already holds snapshots
   prepared for another provider exits 1 and writes nothing, since it would prune them.
 

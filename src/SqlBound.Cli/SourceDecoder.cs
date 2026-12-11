@@ -10,10 +10,9 @@ namespace SqlBound.Cli;
 /// </summary>
 internal static class SourceDecoder
 {
+    // Only the marks Roslyn recognizes: a UTF-32 file reads as UTF-16, as it does for the compiler.
     private static readonly (byte[] Preamble, Encoding Encoding)[] ByteOrderMarks =
     [
-        // UTF-32 LE first: its mark starts with UTF-16 LE's.
-        ([0xFF, 0xFE, 0x00, 0x00], new UTF32Encoding(bigEndian: false, byteOrderMark: true)),
         ([0xEF, 0xBB, 0xBF], new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)),
         ([0xFF, 0xFE], new UnicodeEncoding(bigEndian: false, byteOrderMark: true)),
         ([0xFE, 0xFF], new UnicodeEncoding(bigEndian: true, byteOrderMark: true)),

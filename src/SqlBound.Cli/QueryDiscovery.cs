@@ -43,8 +43,19 @@ internal static class QueryDiscovery
         var errors = new List<string>();
         foreach (var tree in compilation.SyntaxTrees)
         {
-            var model = compilation.GetSemanticModel(tree);
             var filePath = Path.GetRelativePath(projectDirectory, tree.FilePath);
+
+            // A file that does not parse can hide a method from the tree, and with it a query.
+            var parseError = tree.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+            if (parseError is not null)
+            {
+                errors.Add(
+                    $"{filePath}: the file does not parse ({parseError.Id} at line {parseError.Location.GetLineSpan().StartLinePosition.Line + 1}: " +
+                    $"{parseError.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}), so prepare cannot tell which queries it holds.");
+                continue;
+            }
+
+            var model = compilation.GetSemanticModel(tree);
             var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>();
             foreach (var method in methods.Where(method => method.AttributeLists.Count > 0))
             {
