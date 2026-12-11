@@ -1,13 +1,12 @@
 using System.Collections.ObjectModel;
-using System.Data;
 
 namespace SqlBound;
 
 /// <summary>
 /// An immutable, named set of SQL parameter values. Null values are normalized to
 /// <see cref="DBNull"/> so callers can bind them to an ADO.NET parameter without a
-/// separate null check. A null from <see cref="Null{T}"/> also carries the
-/// <see cref="DbType"/> of its type, which a plain null cannot.
+/// separate null check. <see cref="NullBinary"/> is a null that binds as unbounded binary,
+/// which a plain null cannot.
 /// </summary>
 public sealed class SqlParameters
 {
@@ -15,7 +14,7 @@ public sealed class SqlParameters
     private static readonly char[] NameMarkers = ['@', ':', '$', '?'];
 
     private readonly ReadOnlyCollection<KeyValuePair<string, object>> _items;
-    private readonly DbType?[] _dbTypes;
+    private readonly bool[] _binaryNulls;
 
     /// <summary>
     /// Initializes a new instance with the given named parameter values. Names must be
@@ -23,7 +22,7 @@ public sealed class SqlParameters
     /// <c>?</c> marker, since <c>id</c>, <c>@id</c> and <c>ID</c> name the same parameter in SQL.
     /// </summary>
     /// <param name="parameters">The parameters, as name and value pairs. A value may be
-    /// <see langword="null"/>, or a typed null from <see cref="Null{T}"/>.</param>
+    /// <see langword="null"/>, or <see cref="NullBinary"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="parameters"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// A parameter name is null, empty, whitespace, only a marker, or a duplicate.
@@ -33,7 +32,7 @@ public sealed class SqlParameters
         ArgumentNullException.ThrowIfNull(parameters);
 
         var items = new KeyValuePair<string, object>[parameters.Length];
-        var dbTypes = new DbType?[parameters.Length];
+        var binaryNulls = new bool[parameters.Length];
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (var i = 0; i < parameters.Length; i++)
@@ -56,9 +55,9 @@ public sealed class SqlParameters
                 throw new ArgumentException($"Duplicate parameter name '{name}'.", nameof(parameters));
             }
 
-            if (value is TypedNull typedNull)
+            if (value is BinaryNull)
             {
-                dbTypes[i] = typedNull.DbType;
+                binaryNulls[i] = true;
                 value = null;
             }
 
@@ -66,7 +65,7 @@ public sealed class SqlParameters
         }
 
         _items = Array.AsReadOnly(items);
-        _dbTypes = dbTypes;
+        _binaryNulls = binaryNulls;
     }
 
     /// <summary>
@@ -86,59 +85,17 @@ public sealed class SqlParameters
     public IReadOnlyList<KeyValuePair<string, object>> Items => _items;
 
     /// <summary>
-    /// A null parameter value of type <typeparamref name="T"/>. Bound through
-    /// <see cref="SqlSession"/>, it reaches the provider as <see cref="DBNull.Value"/> with the
-    /// <see cref="DbType"/> of <typeparamref name="T"/>, which some providers need: SQL Server
-    /// sends an untyped null as <c>nvarchar</c>, which a <c>varbinary</c> column rejects.
+    /// A null parameter value that <see cref="SqlSession"/> binds as unbounded binary
+    /// (<see cref="System.Data.DbType.Binary"/>, size -1) rather than untyped. Pass it in place of
+    /// a null <see cref="T:byte[]"/>: SQL Server sends an untyped null as <c>nvarchar</c>, which a
+    /// <c>varbinary</c> column rejects. Any other null binds correctly as a plain
+    /// <see langword="null"/>, which converts to the column's type.
     /// </summary>
-    /// <typeparam name="T">
-    /// The parameter's type: a numeric type, <see cref="bool"/>, <see cref="string"/>,
-    /// <see cref="T:byte[]"/>, <see cref="Guid"/>, <see cref="DateTime"/>,
-    /// <see cref="DateTimeOffset"/>, <see cref="TimeSpan"/>, <see cref="DateOnly"/>,
-    /// <see cref="TimeOnly"/>, an enum (bound as its underlying type), or a
-    /// <see cref="Nullable{T}"/> of one of these.
-    /// </typeparam>
-    /// <returns>A value to pass in place of <see langword="null"/> when constructing a <see cref="SqlParameters"/>.</returns>
-    /// <exception cref="NotSupportedException"><typeparamref name="T"/> has no <see cref="DbType"/>.</exception>
-    public static object Null<T>() => new TypedNull(DbTypeOf(typeof(T)));
+    public static object NullBinary { get; } = new BinaryNull();
 
-    /// <summary>The <see cref="DbType"/> a typed null at <paramref name="index"/> carries, if any.</summary>
-    internal DbType? DbTypeAt(int index) => _dbTypes[index];
+    /// <summary>Whether the parameter at <paramref name="index"/> was given <see cref="NullBinary"/>.</summary>
+    internal bool IsBinaryNull(int index) => _binaryNulls[index];
 
-    private static DbType DbTypeOf(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum)
-        {
-            type = Enum.GetUnderlyingType(type);
-        }
-
-        return type switch
-        {
-            _ when type == typeof(bool) => DbType.Boolean,
-            _ when type == typeof(byte) => DbType.Byte,
-            _ when type == typeof(sbyte) => DbType.SByte,
-            _ when type == typeof(short) => DbType.Int16,
-            _ when type == typeof(ushort) => DbType.UInt16,
-            _ when type == typeof(int) => DbType.Int32,
-            _ when type == typeof(uint) => DbType.UInt32,
-            _ when type == typeof(long) => DbType.Int64,
-            _ when type == typeof(ulong) => DbType.UInt64,
-            _ when type == typeof(float) => DbType.Single,
-            _ when type == typeof(double) => DbType.Double,
-            _ when type == typeof(decimal) => DbType.Decimal,
-            _ when type == typeof(string) => DbType.String,
-            _ when type == typeof(byte[]) => DbType.Binary,
-            _ when type == typeof(Guid) => DbType.Guid,
-            _ when type == typeof(DateTime) => DbType.DateTime,
-            _ when type == typeof(DateTimeOffset) => DbType.DateTimeOffset,
-            _ when type == typeof(TimeSpan) => DbType.Time,
-            _ when type == typeof(DateOnly) => DbType.Date,
-            _ when type == typeof(TimeOnly) => DbType.Time,
-            _ => throw new NotSupportedException($"'{type}' has no DbType for a typed null."),
-        };
-    }
-
-    // What Null<T> returns: a marker the constructor turns into DBNull plus a DbType.
-    private sealed record TypedNull(DbType DbType);
+    // What NullBinary is: a marker the constructor turns into DBNull bound as binary.
+    private sealed class BinaryNull;
 }

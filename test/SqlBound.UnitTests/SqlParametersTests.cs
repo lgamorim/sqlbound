@@ -62,17 +62,11 @@ public class SqlParametersTests
     }
 
     [Fact]
-    public void Should_NormalizeToDBNull_When_ValueIsATypedNull()
+    public void Should_NormalizeToDBNull_When_ValueIsNullBinary()
     {
-        var parameters = new SqlParameters(("data", SqlParameters.Null<byte[]>()));
+        var parameters = new SqlParameters(("data", SqlParameters.NullBinary));
 
         Assert.Equal(DBNull.Value, parameters.Items[0].Value);
-    }
-
-    [Fact]
-    public void Should_ThrowNotSupportedException_When_ATypedNullHasNoDbType()
-    {
-        Assert.Throws<NotSupportedException>(() => SqlParameters.Null<Uri>());
     }
 
     [Fact]

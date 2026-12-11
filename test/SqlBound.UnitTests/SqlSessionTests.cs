@@ -62,47 +62,21 @@ public class SqlSessionTests
 
         await session.RunAsync("UPDATE t SET name = @name", new SqlParameters(("name", null)), TestContext.Current.CancellationToken);
 
-        Assert.False(((FakeDbParameter)connection.LastCreatedCommand!.Parameters[0]).DbTypeWasSet);
+        Assert.False(((FakeDbParameter)connection.LastCreatedCommand!.Parameters[0]).DbTypeWasSet); // Set by the call above.
     }
 
-    public static TheoryData<object, DbType> TypedNulls => new()
-    {
-        { SqlParameters.Null<byte[]>(), DbType.Binary },
-        { SqlParameters.Null<string>(), DbType.String },
-        { SqlParameters.Null<bool>(), DbType.Boolean },
-        { SqlParameters.Null<byte>(), DbType.Byte },
-        { SqlParameters.Null<sbyte>(), DbType.SByte },
-        { SqlParameters.Null<short>(), DbType.Int16 },
-        { SqlParameters.Null<ushort>(), DbType.UInt16 },
-        { SqlParameters.Null<int>(), DbType.Int32 },
-        { SqlParameters.Null<int?>(), DbType.Int32 },
-        { SqlParameters.Null<uint>(), DbType.UInt32 },
-        { SqlParameters.Null<long>(), DbType.Int64 },
-        { SqlParameters.Null<ulong>(), DbType.UInt64 },
-        { SqlParameters.Null<float>(), DbType.Single },
-        { SqlParameters.Null<double>(), DbType.Double },
-        { SqlParameters.Null<decimal>(), DbType.Decimal },
-        { SqlParameters.Null<Guid>(), DbType.Guid },
-        { SqlParameters.Null<DateTime>(), DbType.DateTime },
-        { SqlParameters.Null<DateTimeOffset>(), DbType.DateTimeOffset },
-        { SqlParameters.Null<TimeSpan>(), DbType.Time },
-        { SqlParameters.Null<DateOnly>(), DbType.Date },
-        { SqlParameters.Null<TimeOnly>(), DbType.Time },
-        { SqlParameters.Null<DayOfWeek>(), DbType.Int32 },
-    };
-
-    [Theory]
-    [MemberData(nameof(TypedNulls))]
-    public async Task Should_BindDBNullWithTheTypesDbType_When_ANullIsTyped(object typedNull, DbType expected)
+    [Fact]
+    public async Task Should_BindAnUnboundedBinaryDBNull_When_TheValueIsNullBinary()
     {
         var connection = new FakeDbConnection();
         var session = new SqlSession(connection);
 
-        await session.RunAsync("UPDATE t SET x = @x", new SqlParameters(("x", typedNull)), TestContext.Current.CancellationToken);
+        await session.RunAsync("UPDATE t SET data = @data", new SqlParameters(("data", SqlParameters.NullBinary)), TestContext.Current.CancellationToken);
 
-        var parameter = connection.LastCreatedCommand!.Parameters[0];
+        var parameter = connection.LastCreatedCommand!.Parameters[0]; // LastCreatedCommand is set by the call above.
         Assert.Equal(DBNull.Value, parameter.Value);
-        Assert.Equal(expected, parameter.DbType);
+        Assert.Equal(DbType.Binary, parameter.DbType);
+        Assert.Equal(-1, parameter.Size);
     }
 
     [Fact]

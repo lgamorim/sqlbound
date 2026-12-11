@@ -58,13 +58,16 @@ public sealed class SqlSession
     /// represent it (a reference type or <see cref="Nullable{T}"/>); otherwise it throws.
     /// </summary>
     /// <remarks>
-    /// A value of another type converts by fixed rules, the same on every provider and in every
-    /// culture. A number converts to any numeric type that holds it exactly, so <c>2.0</c> reads as
-    /// an <see cref="int"/> but <c>2.5</c> and an overflow throw. An integer converts to an enum
+    /// A value of another type converts by fixed rules, the same on every provider, in every culture
+    /// and in every time zone. A number converts to any numeric type that holds it exactly, so
+    /// <c>2.0</c> reads as an <see cref="int"/> but <c>2.5</c> and an overflow throw; to or from
+    /// <see cref="decimal"/>, a <see cref="double"/> or <see cref="float"/> counts as the shortest
+    /// digits that print it, so <c>0.1</c> reads as <c>0.1m</c>. A whole number converts to an enum
     /// and, when it is 0 or 1, to <see cref="bool"/>. Text converts, with the invariant culture, to
-    /// <see cref="decimal"/>, <see cref="Guid"/>, <see cref="DateTime"/>, <see cref="DateOnly"/>,
-    /// <see cref="TimeOnly"/>, <see cref="TimeSpan"/> and, when it carries an offset,
-    /// <see cref="DateTimeOffset"/>. Sixteen bytes convert to <see cref="Guid"/>, a midnight
+    /// <see cref="decimal"/> when no digit is lost, <see cref="Guid"/>, <see cref="DateOnly"/>,
+    /// <see cref="TimeOnly"/>, <see cref="TimeSpan"/> in the <c>[-][d.]hh:mm:ss[.fffffff]</c>
+    /// format, and, when it names a date, <see cref="DateTime"/> (as UTC when it has an offset) and,
+    /// when it also has an offset, <see cref="DateTimeOffset"/>. Sixteen bytes convert to <see cref="Guid"/>, a midnight
     /// <see cref="DateTime"/> to <see cref="DateOnly"/>, a <see cref="TimeSpan"/> within a day to
     /// <see cref="TimeOnly"/>, and a UTC <see cref="DateTime"/> to <see cref="DateTimeOffset"/>.
     /// Nothing else converts.
@@ -156,9 +159,11 @@ public sealed class SqlSession
                 var parameter = command.CreateParameter();
                 parameter.ParameterName = name;
                 parameter.Value = value;
-                if (parameters.DbTypeAt(i) is { } dbType)
+                if (parameters.IsBinaryNull(i))
                 {
-                    parameter.DbType = dbType;
+                    // Unbounded, so ISNULL(@p, Col) cannot truncate the column to 8000 bytes.
+                    parameter.DbType = DbType.Binary;
+                    parameter.Size = -1;
                 }
 
                 command.Parameters.Add(parameter);

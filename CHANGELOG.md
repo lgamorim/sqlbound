@@ -9,35 +9,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `SqlParameters.Null<T>()` gives a NULL parameter a type: it binds as
-  `DBNull` with the `DbType` of `T`. SQL Server sends an untyped NULL as
+- `SqlParameters.NullBinary` is a NULL that `SqlSession` binds as unbounded
+  binary (`DbType.Binary`, size `-1`). SQL Server sends an untyped NULL as
   `nvarchar`, which a `varbinary` column rejects, so
-  `new SqlParameters(("data", SqlParameters.Null<byte[]>()))` now stores a
-  NULL where `("data", (byte[]?)null)` fails. A plain `null` binds as before.
+  `new SqlParameters(("data", SqlParameters.NullBinary))` stores a NULL where
+  `("data", (byte[]?)null)` fails. Any other NULL binds as a plain `null`,
+  as before: untyped, it converts to the column's type, where a typed NULL
+  without a scale or size would change what `ISNULL(@p, Col)` computes.
 
 ### Changed
 
 - `SqlSession.FetchScalarAsync<T>` converts a scalar of another type by fixed
-  rules, the same on every provider and in every culture, instead of
-  `Convert.ChangeType`:
+  rules, the same on every provider, in every culture and in every time
+  zone, instead of `Convert.ChangeType`:
   - A number converts to any numeric type that holds it exactly. `2.5` read
     as an `int`, an overflow, or a `long` too large for a `double` now throws
-    instead of rounding or wrapping.
-  - An integer converts to an enum, and `0` or `1` to `bool`.
-  - Text converts, with the invariant culture, to `decimal`, `Guid`,
-    `DateTime`, `DateOnly`, `TimeOnly`, `TimeSpan`, and to `DateTimeOffset`
-    when it carries an offset; SQLite's `"1.5"` reads as `1.5m` under
-    `de-DE` too. Text no longer converts to other numeric types.
+    instead of rounding or wrapping. To or from `decimal`, a `double` or
+    `float` counts as the shortest digits that print it: `0.1f` reads as
+    `0.1m`, and SQLite's `AVG` of 1, 2 and 2 as `1.6666666666666667m`.
+  - A whole number converts to an enum, and `0` or `1` to `bool`, whatever
+    its numeric type: Postgres and MySQL return `SUM` as a `decimal`.
+  - Text converts, with the invariant culture, to `decimal` when no digit is
+    lost, `Guid`, `DateOnly`, `TimeOnly`, and `TimeSpan` in the
+    `[-][d.]hh:mm:ss[.fffffff]` format SQLite stores. Text that names a date
+    converts to `DateTime`, as UTC when it has an offset, so the machine's
+    time zone plays no part, and, when it has an offset, to
+    `DateTimeOffset`. SQLite's `"1.5"` reads as `1.5m` under `de-DE` too.
+    Text no longer converts to other numeric types.
   - 16 bytes convert to `Guid`, a midnight `DateTime` to `DateOnly`, a
     `TimeSpan` within a day to `TimeOnly`, and a UTC `DateTime` to
     `DateTimeOffset`.
   - Nothing else converts; anything-to-`string` now throws.
 
   Every failure is an `InvalidOperationException` naming both types.
-- Generated `[SqlQuery]` and `[SqlExecute]` methods bind a null argument with
-  the `DbType` of the parameter's declared type, so a null `byte[]?` reaches
-  SQL Server as `varbinary` instead of `nvarchar`. A non-null argument is
-  bound as before, leaving the type to the provider.
+- Generated `[SqlQuery]` and `[SqlExecute]` methods bind a null `byte[]?`
+  argument as unbounded binary, so it reaches SQL Server as `varbinary(max)`
+  instead of `nvarchar`. Every other argument, null or not, is bound as
+  before, leaving the type to the provider.
 - `SqlParameters` rejects two names that differ only in case or in a leading
   `@`, `:`, `$` or `?` marker, such as `id` and `@id`, or `id` and `ID`, which
   used to pass construction and then fail at execution. A name that is only a
@@ -76,7 +84,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A NULL parameter through `SqlSession` or a generated method no longer fails
   against a SQL Server `varbinary` column with "Implicit conversion from data
   type nvarchar to varbinary(max) is not allowed" (use
-  `SqlParameters.Null<T>()` with `SqlSession`; generated methods need no
+  `SqlParameters.NullBinary` with `SqlSession`; generated methods need no
   change).
 - `SqlParameters.Items` returns a read-only view; casting it back to an array
   or list can no longer change a set documented as immutable.

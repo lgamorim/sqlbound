@@ -159,35 +159,38 @@ public class QueryMethodEmissionTests
         AssertCompilesClean(outcome);
     }
 
-    [Theory]
-    [InlineData("byte[]?", "Binary")]
-    [InlineData("string?", "String")]
-    [InlineData("int?", "Int32")]
-    [InlineData("long?", "Int64")]
-    [InlineData("short?", "Int16")]
-    [InlineData("byte?", "Byte")]
-    [InlineData("bool?", "Boolean")]
-    [InlineData("double?", "Double")]
-    [InlineData("float?", "Single")]
-    [InlineData("decimal?", "Decimal")]
-    [InlineData("System.DateTime?", "DateTime")]
-    [InlineData("System.Guid?", "Guid")]
-    public void Should_BindATypedDBNull_When_ANullableParameterIsNull(string parameterType, string dbType)
+    [Fact]
+    public void Should_BindAnUnboundedBinaryDBNull_When_ANullableByteArrayIsNull()
     {
-        var source = Prelude + $$"""
-            public static partial class ItemQueries
-            {
-                [SqlExecute("UPDATE items SET x = @value")]
-                public static partial Task<int> SetAsync(DbConnection connection, {{parameterType}} value);
-            }
-            """;
-
-        var outcome = GeneratorHarness.Run(source);
+        var outcome = GeneratorHarness.Run(ParameterSource("byte[]?"));
 
         AssertCompilesClean(outcome);
         var generated = Assert.Single(outcome.GeneratedSources).SourceText.ToString();
         Assert.Contains("if (value is null)", generated);
-        Assert.Contains($"__parameter0.DbType = global::System.Data.DbType.{dbType};", generated);
+        Assert.Contains("__parameter0.DbType = global::System.Data.DbType.Binary;", generated);
+        Assert.Contains("__parameter0.Size = -1;", generated);
+    }
+
+    [Theory]
+    [InlineData("string?")]
+    [InlineData("int?")]
+    [InlineData("long?")]
+    [InlineData("short?")]
+    [InlineData("byte?")]
+    [InlineData("bool?")]
+    [InlineData("double?")]
+    [InlineData("float?")]
+    [InlineData("decimal?")]
+    [InlineData("System.DateTime?")]
+    [InlineData("System.Guid?")]
+    public void Should_BindAnUntypedDBNull_When_ANullableNonBinaryParameterIsNull(string parameterType)
+    {
+        var outcome = GeneratorHarness.Run(ParameterSource(parameterType));
+
+        AssertCompilesClean(outcome);
+        var generated = Assert.Single(outcome.GeneratedSources).SourceText.ToString();
+        Assert.Contains("__parameter0.Value = (object?)value ?? global::System.DBNull.Value;", generated);
+        Assert.DoesNotContain("DbType", generated);
     }
 
     [Fact]
@@ -495,16 +498,7 @@ public class QueryMethodEmissionTests
                         __command.Transaction = transaction;
                         global::System.Data.Common.DbParameter __parameter0 = __command.CreateParameter();
                         __parameter0.ParameterName = "@category";
-                        if (category is null)
-                        {
-                            __parameter0.Value = global::System.DBNull.Value;
-                            __parameter0.DbType = global::System.Data.DbType.String;
-                        }
-                        else
-                        {
-                            __parameter0.Value = category;
-                        }
-
+                        __parameter0.Value = (object?)category ?? global::System.DBNull.Value;
                         __command.Parameters.Add(__parameter0);
                         global::System.Data.Common.DbDataReader __reader = await __command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
                         try
@@ -659,4 +653,12 @@ public class QueryMethodEmissionTests
         Assert.Empty(outcome.GeneratorDiagnostics);
         Assert.DoesNotContain(outcome.CompilationDiagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
     }
+
+    private static string ParameterSource(string parameterType) => Prelude + $$"""
+        public static partial class ItemQueries
+        {
+            [SqlExecute("UPDATE items SET x = @value")]
+            public static partial Task<int> SetAsync(DbConnection connection, {{parameterType}} value);
+        }
+        """;
 }

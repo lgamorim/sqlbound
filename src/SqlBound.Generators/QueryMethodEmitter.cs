@@ -118,18 +118,17 @@ internal static class QueryMethodEmitter
             var name = $"__parameter{scalarIndex}";
             line(depth + 2, $"global::System.Data.Common.DbParameter {name} = __command.CreateParameter();");
             line(depth + 2, $"{name}.ParameterName = \"@{parameter.Name}\";");
-            if (parameter.CanBeNull)
+            if (parameter.CanBeNull && parameter.IsBinary)
             {
-                // Only a null gets a DbType: on a value it would override the provider's own
-                // inference (Npgsql picks timestamptz for a UTC DateTime; DbType.DateTime forces timestamp).
+                // SQL Server sends an untyped null as nvarchar, which a varbinary column rejects.
+                // Unbounded binary, so ISNULL(@p, Col) cannot truncate the column to 8000 bytes.
+                // Other nulls stay untyped: a typed one without a scale or size changes what
+                // ISNULL computes (decimal(29,0) drops a column's decimals).
                 line(depth + 2, $"if ({parameter.Name} is null)");
                 line(depth + 2, "{");
                 line(depth + 3, $"{name}.Value = global::System.DBNull.Value;");
-                if (parameter.NullDbType is not null)
-                {
-                    line(depth + 3, $"{name}.DbType = global::System.Data.DbType.{parameter.NullDbType};");
-                }
-
+                line(depth + 3, $"{name}.DbType = global::System.Data.DbType.Binary;");
+                line(depth + 3, $"{name}.Size = -1;");
                 line(depth + 2, "}");
                 line(depth + 2, "else");
                 line(depth + 2, "{");
@@ -139,7 +138,10 @@ internal static class QueryMethodEmitter
             }
             else
             {
-                line(depth + 2, $"{name}.Value = {parameter.Name};");
+                var value = parameter.CanBeNull
+                    ? $"(object?){parameter.Name} ?? global::System.DBNull.Value"
+                    : parameter.Name;
+                line(depth + 2, $"{name}.Value = {value};");
             }
 
             line(depth + 2, $"__command.Parameters.Add({name});");

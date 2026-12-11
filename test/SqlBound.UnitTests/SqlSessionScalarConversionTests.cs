@@ -48,6 +48,19 @@ public class SqlSessionScalarConversionTests
         { "2026-12-11 13:45:00+02:00", typeof(DateTimeOffset), new DateTimeOffset(2026, 12, 11, 13, 45, 0, TimeSpan.FromHours(2)) },
         { new DateTime(2026, 12, 11, 13, 45, 0, DateTimeKind.Utc), typeof(DateTimeOffset), new DateTimeOffset(2026, 12, 11, 13, 45, 0, TimeSpan.Zero) },
         { "01:02:03", typeof(TimeSpan), new TimeSpan(1, 2, 3) },
+        { "1.02:03:04.5", typeof(TimeSpan), new TimeSpan(1, 2, 3, 4, 500) },
+        { 5.0 / 3, typeof(decimal), 1.6666666666666667m },
+        { 0.1 + 0.2, typeof(decimal), 0.30000000000000004m },
+        { 1234567890123456d, typeof(decimal), 1234567890123456m },
+        { 0.1f, typeof(decimal), 0.1m },
+        { 19.99f, typeof(decimal), 19.99m },
+        { 19.99m, typeof(float), 19.99f },
+        { 1.6666666666666667m, typeof(double), 5.0 / 3 },
+        { 1m, typeof(bool), true },
+        { 0.0, typeof(bool), false },
+        { 2m, typeof(Status), Status.Shipped },
+        { "1.5e2", typeof(decimal), 150m },
+        { "0.1000", typeof(decimal), 0.1m },
     };
 
     public static TheoryData<object, Type> NotConvertible => new()
@@ -73,6 +86,16 @@ public class SqlSessionScalarConversionTests
         { "2026-12-11 13:45:00", typeof(DateTimeOffset) },
         { 42L, typeof(DateTime) },
         { "Shipped", typeof(Status) },
+        { 1e-30, typeof(decimal) },
+        { 1.6666666666666667m, typeof(float) },
+        { 2.5m, typeof(bool) },
+        { "1e-30", typeof(decimal) },
+        { "0.12345678901234567890123456789012345", typeof(decimal) },
+        { "1.00000000000000000000000000001", typeof(decimal) },
+        { "24:00:00", typeof(TimeSpan) },
+        { "5", typeof(TimeSpan) },
+        { "13:45:00", typeof(DateTime) },
+        { "13:45:00+02:00", typeof(DateTimeOffset) },
     };
 
     [Theory]
@@ -111,6 +134,21 @@ public class SqlSessionScalarConversionTests
         }
     }
 
+    // Assert.Equal on a DateTime ignores its Kind, so these check the Kind too. Text with an offset
+    // names an instant, which reads as UTC rather than in the machine's time zone.
+    [Theory]
+    [InlineData("2026-12-11T13:45:00Z", 13, DateTimeKind.Utc)]
+    [InlineData("2026-12-11T13:45:00+05:00", 8, DateTimeKind.Utc)]
+    [InlineData("2026-12-11 13:45:00", 13, DateTimeKind.Unspecified)]
+    public async Task Should_ReadDateTimeTextTheSameInEveryTimeZone_When_TheTextNamesItsOffsetOrNone(
+        string text, int expectedHour, DateTimeKind expectedKind)
+    {
+        var result = Assert.IsType<DateTime>(await FetchAsync(text, typeof(DateTime)));
+
+        Assert.Equal(new DateTime(2026, 12, 11, expectedHour, 45, 0), result);
+        Assert.Equal(expectedKind, result.Kind);
+    }
+
     [Fact]
     public async Task Should_KeepTheOverflowAsTheCause_When_AnIntegerDoesNotFit()
     {
@@ -139,6 +177,7 @@ public class SqlSessionScalarConversionTests
     private static async Task<object?> FetchAsync(object? result, Type target)
     {
         var session = new SqlSession(new FakeDbConnection { ExecuteScalarResult = result });
+        // FetchScalarAsync exists, returns a Task, and every Task<T> has a Result: none of these is null.
         var method = typeof(SqlSession).GetMethod(nameof(SqlSession.FetchScalarAsync))!.MakeGenericMethod(target);
         var task = (Task)method.Invoke(session, ["SELECT x", null, TestContext.Current.CancellationToken])!;
         await task;

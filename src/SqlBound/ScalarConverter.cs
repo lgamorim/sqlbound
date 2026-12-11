@@ -4,10 +4,16 @@ namespace SqlBound;
 
 /// <summary>
 /// Converts a provider's scalar value to a requested type by fixed rules that are the same on
-/// every provider and in every culture. A number converts only to a type that holds it exactly;
-/// text is parsed only into the types providers store as text, with the invariant culture; every
-/// other combination fails.
+/// every provider, in every culture and in every time zone. A number converts only to a type that
+/// holds it exactly; text is parsed only into the types providers store as text, with the
+/// invariant culture; every other combination fails.
 /// </summary>
+/// <remarks>
+/// Between <see cref="decimal"/> and a binary floating-point type, a <see cref="double"/> or
+/// <see cref="float"/> stands for the shortest digits that print it, its round-trip text: 0.1 is
+/// 0.1, not the nearest binary fraction. Between the binary types themselves, and from an integer,
+/// exact means the same binary value.
+/// </remarks>
 internal static class ScalarConverter
 {
     // Decimal text as SQLite stores it: a sign, digits, a point and an exponent, but no thousands
@@ -33,18 +39,18 @@ internal static class ScalarConverter
         if (IsNumber(target))
         {
             return value is string text && target == typeof(decimal)
-                ? decimal.Parse(text, DecimalText, CultureInfo.InvariantCulture)
+                ? ParseDecimal(text)
                 : ToNumber(value, target, target);
         }
 
         return (target, value) switch
         {
-            _ when target == typeof(bool) && IsInteger(value.GetType()) => ToBoolean(ToInteger(value)),
+            _ when target == typeof(bool) && IsNumber(value.GetType()) => ToBoolean(IntegerValue(value, target)),
             _ when target == typeof(Guid) && value is string text => Guid.Parse(text),
             _ when target == typeof(Guid) && value is byte[] bytes => bytes.Length == 16
                 ? new Guid(bytes)
                 : throw new FormatException($"A '{typeof(Guid)}' takes 16 bytes, not {bytes.Length}."),
-            _ when target == typeof(DateTime) && value is string text => DateTime.Parse(text, CultureInfo.InvariantCulture),
+            _ when target == typeof(DateTime) && value is string text => ParseDateTime(text),
             _ when target == typeof(DateOnly) && value is DateTime dateTime => dateTime.TimeOfDay == TimeSpan.Zero
                 ? DateOnly.FromDateTime(dateTime)
                 : throw new OverflowException($"'{dateTime:O}' has a time of day, which a '{typeof(DateOnly)}' would lose."),
@@ -58,7 +64,7 @@ internal static class ScalarConverter
                 : throw new InvalidCastException(
                     $"A '{typeof(DateTime)}' of kind {dateTime.Kind} names no offset, so it has no single '{typeof(DateTimeOffset)}'."),
             _ when target == typeof(DateTimeOffset) && value is string text => ParseDateTimeOffset(text),
-            _ when target == typeof(TimeSpan) && value is string text => TimeSpan.Parse(text, CultureInfo.InvariantCulture),
+            _ when target == typeof(TimeSpan) && value is string text => ParseTimeSpan(text),
             _ => throw new InvalidCastException($"No conversion from '{value.GetType()}' to '{target}'."),
         };
     }
@@ -73,11 +79,73 @@ internal static class ScalarConverter
         return number == 1 ? true : throw new OverflowException($"Only 0 and 1 convert to '{typeof(bool)}'.");
     }
 
+    // The constant format, [-][d.]hh:mm:ss[.fffffff], which SQLite stores. Plain Parse reads
+    // "24:00:00" as 24 days, and "c" alone still takes a bare "5" as five days.
+    private static TimeSpan ParseTimeSpan(string text) =>
+        text.Contains(':', StringComparison.Ordinal)
+            ? TimeSpan.ParseExact(text, "c", CultureInfo.InvariantCulture)
+            : throw new FormatException($"'{text}' has no hours and minutes.");
+
+    // Text with an offset names an instant, which reads as UTC; text without one reads as the wall
+    // time it names. Either way the machine's time zone plays no part.
+    private static DateTime ParseDateTime(string text) =>
+        ParseDated(text).Kind == DateTimeKind.Unspecified
+            ? DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
+            : DateTimeOffset.Parse(text, CultureInfo.InvariantCulture).UtcDateTime;
+
     // Text with no offset would otherwise take the machine's local one; it names no single instant.
     private static DateTimeOffset ParseDateTimeOffset(string text) =>
-        DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).Kind == DateTimeKind.Unspecified
+        ParseDated(text).Kind == DateTimeKind.Unspecified
             ? throw new FormatException($"'{text}' names no offset, so it has no single '{typeof(DateTimeOffset)}'.")
             : DateTimeOffset.Parse(text, CultureInfo.InvariantCulture);
+
+    // Parses text that must name a date, rather than take today's from the clock. Its Kind says
+    // whether the text has an offset: Unspecified when it has none.
+    private static DateTime ParseDated(string text)
+    {
+        var parsed = DateTime.Parse(
+            text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind | DateTimeStyles.NoCurrentDateDefault);
+        return parsed.Date == DateTime.MinValue.Date
+            ? throw new FormatException($"'{text}' names no date.")
+            : parsed;
+    }
+
+    // decimal.Parse rounds text past 28 digits, or below 1e-28, without a word; this compares the
+    // digits it kept with the digits the text names.
+    private static decimal ParseDecimal(string text)
+    {
+        var number = decimal.Parse(text, DecimalText, CultureInfo.InvariantCulture);
+        return Significand(text) == Significand(number.ToString(CultureInfo.InvariantCulture))
+            ? number
+            : throw new OverflowException($"'{typeof(decimal)}' cannot hold {text.Trim()} exactly.");
+    }
+
+    // The digits and power of ten that number text names, with no leading or trailing zeros:
+    // "-012.50e1" is ("-125", 0) and "0.0" is ("0", 0).
+    private static (string Digits, long Exponent) Significand(string text)
+    {
+        text = text.Trim();
+        long exponent = 0;
+        var e = text.IndexOfAny(['e', 'E']);
+        if (e >= 0)
+        {
+            exponent = long.Parse(text[(e + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            text = text[..e];
+        }
+
+        var sign = text.StartsWith('-') ? "-" : string.Empty;
+        text = text.TrimStart('+', '-');
+        var point = text.IndexOf('.');
+        if (point >= 0)
+        {
+            exponent -= text.Length - point - 1;
+            text = text.Remove(point, 1);
+        }
+
+        text = text.TrimStart('0');
+        var digits = text.TrimEnd('0');
+        return digits.Length == 0 ? ("0", 0) : (sign + digits, exponent + text.Length - digits.Length);
+    }
 
     private static object ToNumber(object value, Type target, Type requested)
     {
@@ -97,18 +165,29 @@ internal static class ScalarConverter
             return value switch
             {
                 decimal exact => exact,
-                double or float => DecimalFromBinary(System.Convert.ToDouble(value, CultureInfo.InvariantCulture)),
+                double number => DecimalOf(number, number.ToString("R", CultureInfo.InvariantCulture)),
+                float number => DecimalOf(number, number.ToString("R", CultureInfo.InvariantCulture)),
                 _ => (decimal)ToInteger(value),
             };
+        }
+
+        if (value is decimal fromDecimal)
+        {
+            // The binary number nearest the decimal's digits, which must print as those digits.
+            var text = fromDecimal.ToString(CultureInfo.InvariantCulture);
+            // Each arm boxes on its own: a ?: of double and float would widen the float first.
+            var nearest = target == typeof(double)
+                ? (object)double.Parse(text, CultureInfo.InvariantCulture)
+                : float.Parse(text, CultureInfo.InvariantCulture);
+            return ToNumber(nearest, typeof(decimal), target) is decimal back && back == fromDecimal
+                ? nearest
+                : throw Inexact(value, target);
         }
 
         var asDouble = value switch
         {
             double exact => exact,
             float exact => exact,
-            decimal number => (double)number is var rounded && (decimal)rounded == number
-                ? rounded
-                : throw Inexact(value, target),
             _ => (double)ToInteger(value) is var rounded && (Int128)rounded == ToInteger(value)
                 ? rounded
                 : throw Inexact(value, target),
@@ -134,15 +213,18 @@ internal static class ScalarConverter
         _ => ToInteger(value),
     };
 
-    private static decimal DecimalFromBinary(double number)
+    // The decimal of a binary number's round-trip text, when it holds every digit of it: 1e-30
+    // and 1e30 do not fit, and NaN and the infinities have no digits.
+    private static decimal DecimalOf(object number, string roundTripText)
     {
-        if (!double.IsFinite(number) || Math.Abs(number) > (double)decimal.MaxValue)
+        try
+        {
+            return ParseDecimal(roundTripText);
+        }
+        catch (Exception exception) when (exception is FormatException or OverflowException)
         {
             throw Inexact(number, typeof(decimal));
         }
-
-        var rounded = (decimal)number;
-        return (double)rounded == number ? rounded : throw Inexact(number, typeof(decimal));
     }
 
     private static object ToIntegerType(Int128 number, Type target)
