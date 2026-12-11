@@ -65,8 +65,8 @@ public sealed class SqlSession
     /// digits that print it, so <c>0.1</c> reads as <c>0.1m</c>. A whole number converts to an enum
     /// and, when it is 0 or 1, to <see cref="bool"/>. Text converts, with the invariant culture, to
     /// <see cref="decimal"/> when no digit is lost, <see cref="Guid"/>, <see cref="DateOnly"/>,
-    /// <see cref="TimeOnly"/>, <see cref="TimeSpan"/> in the <c>[-][d.]hh:mm:ss[.fffffff]</c>
-    /// format, and, when it names a date, <see cref="DateTime"/> (as UTC when it has an offset) and,
+    /// <see cref="TimeOnly"/>, <see cref="TimeSpan"/> in the constant (<c>"c"</c>) format SQLite
+    /// writes, <c>[-][d.]hh:mm[:ss[.fffffff]]</c>, and, when it names a date, <see cref="DateTime"/> (as UTC when it has an offset) and,
     /// when it also has an offset, <see cref="DateTimeOffset"/>. Sixteen bytes convert to <see cref="Guid"/>, a midnight
     /// <see cref="DateTime"/> to <see cref="DateOnly"/>, a <see cref="TimeSpan"/> within a day to
     /// <see cref="TimeOnly"/>, and a UTC <see cref="DateTime"/> to <see cref="DateTimeOffset"/>.

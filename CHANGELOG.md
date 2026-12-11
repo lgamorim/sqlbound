@@ -30,8 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A whole number converts to an enum, and `0` or `1` to `bool`, whatever
     its numeric type: Postgres and MySQL return `SUM` as a `decimal`.
   - Text converts, with the invariant culture, to `decimal` when no digit is
-    lost, `Guid`, `DateOnly`, `TimeOnly`, and `TimeSpan` in the
-    `[-][d.]hh:mm:ss[.fffffff]` format SQLite stores. Text that names a date
+    lost, `Guid`, `DateOnly`, `TimeOnly`, and `TimeSpan` in the constant
+    (`"c"`) format SQLite writes, `[-][d.]hh:mm[:ss[.fffffff]]`. Text that names a date
     converts to `DateTime`, as UTC when it has an offset, so the machine's
     time zone plays no part, and, when it has an offset, to
     `DateTimeOffset`. SQLite's `"1.5"` reads as `1.5m` under `de-DE` too.
@@ -39,7 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 16 bytes convert to `Guid`, a midnight `DateTime` to `DateOnly`, a
     `TimeSpan` within a day to `TimeOnly`, and a UTC `DateTime` to
     `DateTimeOffset`.
-  - Nothing else converts; anything-to-`string` now throws.
+  - Nothing else converts: anything-to-`string` and `bool`-to-number now
+    throw.
 
   Every failure is an `InvalidOperationException` naming both types.
 - Generated `[SqlQuery]` and `[SqlExecute]` methods bind a null `byte[]?`

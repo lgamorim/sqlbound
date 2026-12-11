@@ -19,7 +19,9 @@ public sealed class SqlParameters
     /// <summary>
     /// Initializes a new instance with the given named parameter values. Names must be
     /// non-empty and unique, ignoring case and a leading <c>@</c>, <c>:</c>, <c>$</c> or
-    /// <c>?</c> marker, since <c>id</c>, <c>@id</c> and <c>ID</c> name the same parameter in SQL.
+    /// <c>?</c> marker: <c>id</c>, <c>@id</c> and <c>ID</c> count as one name. Most providers
+    /// treat them as one parameter; SQLite tells marker and case variants apart, and a set that
+    /// relies on that is rejected.
     /// </summary>
     /// <param name="parameters">The parameters, as name and value pairs. A value may be
     /// <see langword="null"/>, or <see cref="NullBinary"/>.</param>

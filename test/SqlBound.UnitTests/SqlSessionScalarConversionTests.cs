@@ -61,6 +61,19 @@ public class SqlSessionScalarConversionTests
         { 2m, typeof(Status), Status.Shipped },
         { "1.5e2", typeof(decimal), 150m },
         { "0.1000", typeof(decimal), 0.1m },
+        { (sbyte)-5, typeof(long), -5L },
+        { (short)-300, typeof(int), -300 },
+        { (ushort)65535, typeof(int), 65535 },
+        { 4_000_000_000u, typeof(long), 4_000_000_000L },
+        { ulong.MaxValue, typeof(decimal), 18_446_744_073_709_551_615m },
+        { -5, typeof(sbyte), (sbyte)-5 },
+        { 65535, typeof(ushort), (ushort)65535 },
+        { 4_000_000_000L, typeof(uint), 4_000_000_000u },
+        { 18_446_744_073_709_551_615m, typeof(ulong), ulong.MaxValue },
+        { "0001-01-01 00:00:00", typeof(DateTime), DateTime.MinValue },
+        { "0001-01-01 00:00:00+00:00", typeof(DateTimeOffset), DateTimeOffset.MinValue },
+        { "9999-12-31 23:59:59.9999999+00:00", typeof(DateTimeOffset), DateTimeOffset.MaxValue },
+        { "0001-01-02 03:00:00+00:00", typeof(DateTimeOffset), new DateTimeOffset(1, 1, 2, 3, 0, 0, TimeSpan.Zero) },
     };
 
     public static TheoryData<object, Type> NotConvertible => new()
@@ -96,6 +109,21 @@ public class SqlSessionScalarConversionTests
         { "5", typeof(TimeSpan) },
         { "13:45:00", typeof(DateTime) },
         { "13:45:00+02:00", typeof(DateTimeOffset) },
+        { "13:45:00+02:00", typeof(DateTime) },
+        { "23:00:00-02:00", typeof(DateTime) },
+        { "23:00:00-02:00", typeof(DateTimeOffset) },
+        { "0001-01-01 00:00:00+05:00", typeof(DateTime) },
+        { "0001-01-01 00:00:00+05:00", typeof(DateTimeOffset) },
+        { -1, typeof(ulong) },
+        { -1L, typeof(uint) },
+        { 128, typeof(sbyte) },
+        { 65536, typeof(ushort) },
+        { ulong.MaxValue, typeof(long) },
+        { "", typeof(decimal) },
+        { "", typeof(Guid) },
+        { "", typeof(DateTime) },
+        { "", typeof(DateTimeOffset) },
+        { "", typeof(TimeSpan) },
     };
 
     [Theory]

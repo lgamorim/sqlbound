@@ -79,7 +79,7 @@ internal static class ScalarConverter
         return number == 1 ? true : throw new OverflowException($"Only 0 and 1 convert to '{typeof(bool)}'.");
     }
 
-    // The constant format, [-][d.]hh:mm:ss[.fffffff], which SQLite stores. Plain Parse reads
+    // The constant ("c") format SQLite writes, [-][d.]hh:mm[:ss[.fffffff]]. Plain Parse reads
     // "24:00:00" as 24 days, and "c" alone still takes a bare "5" as five days.
     private static TimeSpan ParseTimeSpan(string text) =>
         text.Contains(':', StringComparison.Ordinal)
@@ -87,10 +87,11 @@ internal static class ScalarConverter
             : throw new FormatException($"'{text}' has no hours and minutes.");
 
     // Text with an offset names an instant, which reads as UTC; text without one reads as the wall
-    // time it names. Either way the machine's time zone plays no part.
+    // time it names. The instant comes from DateTimeOffset.Parse, which rejects one outside
+    // DateTime's range where AdjustToUniversal would clamp it to MinValue or MaxValue.
     private static DateTime ParseDateTime(string text) =>
-        ParseDated(text).Kind == DateTimeKind.Unspecified
-            ? DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
+        ParseDated(text) is { Kind: DateTimeKind.Unspecified } wallTime
+            ? wallTime
             : DateTimeOffset.Parse(text, CultureInfo.InvariantCulture).UtcDateTime;
 
     // Text with no offset would otherwise take the machine's local one; it names no single instant.
@@ -99,15 +100,17 @@ internal static class ScalarConverter
             ? throw new FormatException($"'{text}' names no offset, so it has no single '{typeof(DateTimeOffset)}'.")
             : DateTimeOffset.Parse(text, CultureInfo.InvariantCulture);
 
-    // Parses text that must name a date, rather than take today's from the clock. Its Kind says
-    // whether the text has an offset: Unspecified when it has none.
+    // Parses text that must name a date, without the machine's time zone or clock playing a part.
+    // AdjustToUniversal turns text with an offset into UTC by that offset alone, and leaves text
+    // without one as the wall time it names, of Kind Unspecified. Text with no date takes
+    // 0001-01-01 in one parse and today in the other, so the two differ only then.
     private static DateTime ParseDated(string text)
     {
         var parsed = DateTime.Parse(
-            text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind | DateTimeStyles.NoCurrentDateDefault);
-        return parsed.Date == DateTime.MinValue.Date
-            ? throw new FormatException($"'{text}' names no date.")
-            : parsed;
+            text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.NoCurrentDateDefault);
+        return parsed == DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal)
+            ? parsed
+            : throw new FormatException($"'{text}' names no date.");
     }
 
     // decimal.Parse rounds text past 28 digits, or below 1e-28, without a word; this compares the
