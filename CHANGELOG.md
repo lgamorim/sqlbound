@@ -27,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the projects it references and asks MSBuild for its inputs, so it needs a
   restorable project and the .NET 8 SDK or later, and it takes a second or
   two per target framework. A command text from a constant that a source
-  generator emits cannot be read. See ADR 0009.
+  generator emits cannot be read, and a query in a file that a build target
+  adds to the compile items while it runs is not seen. See ADR 0009.
 
 ### Removed
 

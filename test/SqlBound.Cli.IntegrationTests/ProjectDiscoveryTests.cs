@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace SqlBound.Cli.IntegrationTests;
 
@@ -240,15 +241,27 @@ public sealed class ProjectDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_ParseAsPreview_When_TheProjectsLangVersionIsUnknownToTheTool()
+    {
+        var projectFile = TestProject.Write(_project, items: "</ItemGroup><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup><ItemGroup>");
+        Write("ItemQueries.cs", "public static class ItemQueries { }");
+
+        var compilation = Assert.Single(await ProjectCompiler.CompileAsync(projectFile, configuration: null, TestContext.Current.CancellationToken));
+
+        Assert.All(compilation.SyntaxTrees, tree => Assert.Equal(LanguageVersion.Preview, ((CSharpParseOptions)tree.Options).SpecifiedLanguageVersion));
+    }
+
+    [Fact]
     public async Task Should_Throw_When_TheProjectNamesNoTargetFramework()
     {
+        // No SDK, so restore has nothing to fail on and MSBuild evaluates the project cleanly.
         var projectFile = Path.Combine(_project.FullName, "NoFramework.csproj");
-        File.WriteAllText(projectFile, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework></TargetFramework></PropertyGroup></Project>""");
+        File.WriteAllText(projectFile, """<Project><Target Name="Restore" /></Project>""");
 
         var exception = await Assert.ThrowsAsync<ProjectLoadException>(
             () => QueryDiscovery.DiscoverProjectAsync(projectFile, configuration: null, TestContext.Current.CancellationToken));
 
-        Assert.Contains("NoFramework.csproj", exception.Message);
+        Assert.Equal($"'{projectFile}' names no target framework.", exception.Message);
     }
 
     [Fact]

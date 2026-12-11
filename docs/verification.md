@@ -38,6 +38,11 @@ dotnet sqlbound prepare --project src/MyApp
   the .NET 8 SDK or later.
 - Prepare runs no source generators, so a command text taken from a constant that a generator
   emits cannot be read; such a query stops the run with an error.
+- Prepare reads the `Compile` items the project declares, not ones a build target adds while
+  it runs (an `<ItemGroup>` inside a `<Target>`). It cannot see a query in such a file, and
+  would prune that query's snapshot without an error, so keep queries out of files a target
+  adds to the build. A file a target writes but the project file declares is read, once a build
+  has written it.
 - Prepare describes each distinct command text and reconciles `.sqlbound/`: one
   `query-<sha256>.json` per query, keyed by the hash of the command text with CRLF line endings
   turned into LF (so Windows and Linux checkouts agree), with orphaned files pruned.

@@ -69,6 +69,9 @@ snapshot. Text with LF line endings keys exactly as before.
 - A command text from a constant that a source generator emits cannot be read; `prepare` stops
   with an error for such a query. Running the project's generators would lift this, at the cost
   of loading its analyzer assemblies into the tool.
+- A `Compile` item that a build target adds while it runs is not among the items MSBuild
+  reports, so a query in that file goes unseen and its snapshot is pruned without an error.
+  Seeing it would mean running the project's build targets, close to building the project.
 - A query under a configuration-specific `#if` (such as `#if !DEBUG`) is prepared only by a run
   with that configuration.
 - The CLI's Roslyn package must track a current compiler so new C# syntax parses; unlike the
