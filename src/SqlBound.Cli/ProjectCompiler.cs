@@ -141,9 +141,10 @@ internal static class ProjectCompiler
         startInfo.ArgumentList.Add(projectFile);
         startInfo.ArgumentList.Add("-nologo");
 
-        // All the work in this one process: no worker nodes, and none left idle afterwards for a
-        // later run to reuse. A reused node is not this process's child, so cancelling could not
-        // stop it, and it would go on working in the project's folder.
+        // All the work in this one process, so killing it and waiting for it on cancellation leaves
+        // nothing running: no worker nodes (they start in this folder, and nothing would wait for
+        // them), no idle nodes left behind for a later build, and no MSBuild server, which is not
+        // this process's child.
         startInfo.ArgumentList.Add("-maxCpuCount:1");
         startInfo.ArgumentList.Add("-nodeReuse:false");
         foreach (var argument in arguments)
@@ -177,9 +178,11 @@ internal static class ProjectCompiler
         catch (OperationCanceledException)
         {
             // Kill only asks the process to end. Wait until it has, so a cancelled run leaves no
-            // MSBuild behind still holding the project's files or folder.
+            // MSBuild behind still holding the project's files or folder. WaitForExit waits on the
+            // process handle itself; WaitForExitAsync returns once the exit code can be read, and on
+            // Windows that comes before the process has let go of its working directory.
             process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            process.WaitForExit();
             throw;
         }
 
