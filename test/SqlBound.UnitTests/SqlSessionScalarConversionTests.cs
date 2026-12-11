@@ -1,0 +1,147 @@
+using System.Globalization;
+using SqlBound.UnitTests.Fakes;
+
+namespace SqlBound.UnitTests;
+
+public class SqlSessionScalarConversionTests
+{
+    public enum Status
+    {
+        Pending = 1,
+        Shipped = 2,
+    }
+
+    public enum SmallStatus : byte
+    {
+        Open = 1,
+    }
+
+    private static readonly Guid SampleGuid = Guid.Parse("0e984725-c51c-4bf4-9960-e1c80e27aba0");
+
+    public static TheoryData<object, Type, object> Convertible => new()
+    {
+        { 42L, typeof(int), 42 },
+        { 42, typeof(long), 42L },
+        { (byte)7, typeof(int), 7 },
+        { 300, typeof(short), (short)300 },
+        { 2.0, typeof(int), 2 },
+        { 3m, typeof(long), 3L },
+        { 7, typeof(decimal), 7m },
+        { 1.5, typeof(decimal), 1.5m },
+        { 9_007_199_254_740_992L, typeof(double), 9_007_199_254_740_992d },
+        { 1.5f, typeof(double), 1.5d },
+        { 0.5, typeof(float), 0.5f },
+        { 1L, typeof(bool), true },
+        { 0L, typeof(bool), false },
+        { 2L, typeof(Status), Status.Shipped },
+        { 1, typeof(SmallStatus), SmallStatus.Open },
+        { 42L, typeof(int?), 42 },
+        { "1.5", typeof(decimal), 1.5m },
+        { "-12.25", typeof(decimal), -12.25m },
+        { "0e984725-c51c-4bf4-9960-e1c80e27aba0", typeof(Guid), SampleGuid },
+        { SampleGuid.ToByteArray(), typeof(Guid), SampleGuid },
+        { "2026-12-11 13:45:00", typeof(DateTime), new DateTime(2026, 12, 11, 13, 45, 0) },
+        { "2026-12-11", typeof(DateOnly), new DateOnly(2026, 12, 11) },
+        { new DateTime(2026, 12, 11), typeof(DateOnly), new DateOnly(2026, 12, 11) },
+        { new TimeSpan(13, 45, 0), typeof(TimeOnly), new TimeOnly(13, 45) },
+        { "13:45:00", typeof(TimeOnly), new TimeOnly(13, 45) },
+        { "2026-12-11 13:45:00+02:00", typeof(DateTimeOffset), new DateTimeOffset(2026, 12, 11, 13, 45, 0, TimeSpan.FromHours(2)) },
+        { new DateTime(2026, 12, 11, 13, 45, 0, DateTimeKind.Utc), typeof(DateTimeOffset), new DateTimeOffset(2026, 12, 11, 13, 45, 0, TimeSpan.Zero) },
+        { "01:02:03", typeof(TimeSpan), new TimeSpan(1, 2, 3) },
+    };
+
+    public static TheoryData<object, Type> NotConvertible => new()
+    {
+        { 2.5, typeof(int) },
+        { 1.5m, typeof(long) },
+        { 9_007_199_254_740_993L, typeof(double) },
+        { 0.1, typeof(float) },
+        { double.NaN, typeof(decimal) },
+        { 2L, typeof(bool) },
+        { 300L, typeof(SmallStatus) },
+        { "42", typeof(int) },
+        { "1.5", typeof(double) },
+        { "1,5", typeof(decimal) },
+        { 42, typeof(string) },
+        { SampleGuid, typeof(string) },
+        { new byte[8], typeof(Guid) },
+        { new DateTime(2026, 12, 11, 13, 45, 0), typeof(DateOnly) },
+        { TimeSpan.FromHours(25), typeof(TimeOnly) },
+        { TimeSpan.FromHours(-1), typeof(TimeOnly) },
+        { new DateTime(2026, 12, 11, 13, 45, 0, DateTimeKind.Unspecified), typeof(DateTimeOffset) },
+        { new DateTime(2026, 12, 11, 13, 45, 0, DateTimeKind.Local), typeof(DateTimeOffset) },
+        { "2026-12-11 13:45:00", typeof(DateTimeOffset) },
+        { 42L, typeof(DateTime) },
+        { "Shipped", typeof(Status) },
+    };
+
+    [Theory]
+    [MemberData(nameof(Convertible))]
+    public async Task Should_ConvertTheScalar_When_TheTargetHoldsTheValueExactly(object source, Type target, object expected)
+    {
+        var result = await FetchAsync(source, target);
+
+        Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [MemberData(nameof(NotConvertible))]
+    public async Task Should_ThrowInvalidOperationException_When_TheConversionIsNotExact(object source, Type target)
+    {
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => FetchAsync(source, target));
+
+        Assert.Contains(source.GetType().ToString(), exception.Message);
+        Assert.Contains(target.ToString(), exception.Message);
+    }
+
+    [Fact]
+    public async Task Should_ParseDecimalTextWithTheInvariantCulture_When_TheCurrentCultureUsesADecimalComma()
+    {
+        var original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+        try
+        {
+            var result = await FetchAsync("1.5", typeof(decimal));
+
+            Assert.Equal(1.5m, result);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [Fact]
+    public async Task Should_KeepTheOverflowAsTheCause_When_AnIntegerDoesNotFit()
+    {
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => FetchAsync(3_000_000_000L, typeof(int)));
+
+        Assert.IsType<OverflowException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task Should_KeepTheFormatErrorAsTheCause_When_TextDoesNotParse()
+    {
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => FetchAsync("not-a-guid", typeof(Guid)));
+
+        Assert.IsType<FormatException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task Should_ExplainTheMismatch_When_NoConversionExists()
+    {
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => FetchAsync(42, typeof(string)));
+
+        Assert.IsType<InvalidCastException>(exception.InnerException);
+    }
+
+    // Calls FetchScalarAsync<T> for a runtime type, so one theory can cover every target.
+    private static async Task<object?> FetchAsync(object? result, Type target)
+    {
+        var session = new SqlSession(new FakeDbConnection { ExecuteScalarResult = result });
+        var method = typeof(SqlSession).GetMethod(nameof(SqlSession.FetchScalarAsync))!.MakeGenericMethod(target);
+        var task = (Task)method.Invoke(session, ["SELECT x", null, TestContext.Current.CancellationToken])!;
+        await task;
+        return task.GetType().GetProperty(nameof(Task<object>.Result))!.GetValue(task);
+    }
+}

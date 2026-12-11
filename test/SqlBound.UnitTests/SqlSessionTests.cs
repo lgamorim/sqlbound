@@ -55,6 +55,57 @@ public class SqlSessionTests
     }
 
     [Fact]
+    public async Task Should_LeaveTheDbTypeToTheProvider_When_ANullHasNoType()
+    {
+        var connection = new FakeDbConnection();
+        var session = new SqlSession(connection);
+
+        await session.RunAsync("UPDATE t SET name = @name", new SqlParameters(("name", null)), TestContext.Current.CancellationToken);
+
+        Assert.False(((FakeDbParameter)connection.LastCreatedCommand!.Parameters[0]).DbTypeWasSet);
+    }
+
+    public static TheoryData<object, DbType> TypedNulls => new()
+    {
+        { SqlParameters.Null<byte[]>(), DbType.Binary },
+        { SqlParameters.Null<string>(), DbType.String },
+        { SqlParameters.Null<bool>(), DbType.Boolean },
+        { SqlParameters.Null<byte>(), DbType.Byte },
+        { SqlParameters.Null<sbyte>(), DbType.SByte },
+        { SqlParameters.Null<short>(), DbType.Int16 },
+        { SqlParameters.Null<ushort>(), DbType.UInt16 },
+        { SqlParameters.Null<int>(), DbType.Int32 },
+        { SqlParameters.Null<int?>(), DbType.Int32 },
+        { SqlParameters.Null<uint>(), DbType.UInt32 },
+        { SqlParameters.Null<long>(), DbType.Int64 },
+        { SqlParameters.Null<ulong>(), DbType.UInt64 },
+        { SqlParameters.Null<float>(), DbType.Single },
+        { SqlParameters.Null<double>(), DbType.Double },
+        { SqlParameters.Null<decimal>(), DbType.Decimal },
+        { SqlParameters.Null<Guid>(), DbType.Guid },
+        { SqlParameters.Null<DateTime>(), DbType.DateTime },
+        { SqlParameters.Null<DateTimeOffset>(), DbType.DateTimeOffset },
+        { SqlParameters.Null<TimeSpan>(), DbType.Time },
+        { SqlParameters.Null<DateOnly>(), DbType.Date },
+        { SqlParameters.Null<TimeOnly>(), DbType.Time },
+        { SqlParameters.Null<DayOfWeek>(), DbType.Int32 },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypedNulls))]
+    public async Task Should_BindDBNullWithTheTypesDbType_When_ANullIsTyped(object typedNull, DbType expected)
+    {
+        var connection = new FakeDbConnection();
+        var session = new SqlSession(connection);
+
+        await session.RunAsync("UPDATE t SET x = @x", new SqlParameters(("x", typedNull)), TestContext.Current.CancellationToken);
+
+        var parameter = connection.LastCreatedCommand!.Parameters[0];
+        Assert.Equal(DBNull.Value, parameter.Value);
+        Assert.Equal(expected, parameter.DbType);
+    }
+
+    [Fact]
     public async Task Should_PassCancellationTokenToCommand_When_TokenProvided()
     {
         var connection = new FakeDbConnection();
@@ -88,6 +139,41 @@ public class SqlSessionTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => session.RunAsync("DELETE FROM t", cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Should_Execute_When_TheConnectionIsOpenAndFetching()
+    {
+        var connection = new FakeDbConnection { StateOverride = ConnectionState.Open | ConnectionState.Fetching, ExecuteNonQueryResult = 1 };
+        var session = new SqlSession(connection);
+
+        var affected = await session.RunAsync("DELETE FROM t", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, affected);
+    }
+
+    [Fact]
+    public async Task Should_NotResumeOnTheCallersContext_When_RunAsyncDisposesItsCommand()
+    {
+        var gate = new TaskCompletionSource();
+        var session = new SqlSession(new FakeDbConnection { DisposeGate = gate.Task });
+
+        var posts = await CountContextPostsAsync(
+            () => session.RunAsync("DELETE FROM t", cancellationToken: TestContext.Current.CancellationToken), gate);
+
+        Assert.Equal(0, posts);
+    }
+
+    [Fact]
+    public async Task Should_NotResumeOnTheCallersContext_When_FetchScalarAsyncDisposesItsCommand()
+    {
+        var gate = new TaskCompletionSource();
+        var session = new SqlSession(new FakeDbConnection { DisposeGate = gate.Task, ExecuteScalarResult = 1 });
+
+        var posts = await CountContextPostsAsync(
+            () => session.FetchScalarAsync<int>("SELECT 1", cancellationToken: TestContext.Current.CancellationToken), gate);
+
+        Assert.Equal(0, posts);
     }
 
     [Fact]
@@ -192,20 +278,6 @@ public class SqlSessionTests
     }
 
     [Fact]
-    public async Task Should_ThrowInvalidOperationException_When_ScalarResultCannotConvertToRequestedType()
-    {
-        var connection = new FakeDbConnection { ExecuteScalarResult = "0e984725-c51c-4bf4-9960-e1c80e27aba0" };
-        var session = new SqlSession(connection);
-
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => session.FetchScalarAsync<Guid>("SELECT id FROM t", cancellationToken: TestContext.Current.CancellationToken));
-
-        Assert.Contains(nameof(String), exception.Message);
-        Assert.Contains(nameof(Guid), exception.Message);
-        Assert.IsType<InvalidCastException>(exception.InnerException);
-    }
-
-    [Fact]
     public async Task Should_ThrowInvalidOperationException_When_FetchingScalarOnClosedConnection()
     {
         var connection = new FakeDbConnection { StateOverride = ConnectionState.Closed };
@@ -262,5 +334,41 @@ public class SqlSessionTests
             () => session.FetchScalarAsync<int>("SELECT 1", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Same(providerException, thrown);
+    }
+
+    // Starts the call under a context that counts posts, so it parks on the gated dispose with that
+    // context captured, then opens the gate from outside it. A continuation that resumes on the
+    // caller's context is a post; with ConfigureAwait(false) there is none.
+    private static async Task<int> CountContextPostsAsync(Func<Task> call, TaskCompletionSource gate)
+    {
+        var context = new CountingSynchronizationContext();
+        var previous = SynchronizationContext.Current;
+        Task pending;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            pending = call();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        gate.SetResult();
+        await pending;
+        return context.Posts;
+    }
+
+    private sealed class CountingSynchronizationContext : SynchronizationContext
+    {
+        private int _posts;
+
+        public int Posts => Volatile.Read(ref _posts);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _posts);
+            ThreadPool.QueueUserWorkItem(_ => d(state));
+        }
     }
 }

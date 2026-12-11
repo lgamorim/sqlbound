@@ -125,7 +125,8 @@ internal static class QueryMethodParser
             else if (TryGetGetter(parameter.Type, guidType, out _))
             {
                 var canBeNull = parameter.Type.IsReferenceType || IsNullable(parameter.Type);
-                parameters.Add(new MethodParameterModel(parameter.Name, typeText, ParameterKind.Scalar, canBeNull));
+                parameters.Add(new MethodParameterModel(
+                    parameter.Name, typeText, ParameterKind.Scalar, canBeNull, canBeNull ? NullDbType(parameter.Type, guidType) : null));
             }
             else
             {
@@ -408,6 +409,28 @@ internal static class QueryMethodParser
             _ => null,
         };
         return getter is not null;
+    }
+
+    // The DbType member a null argument of this type binds with; every type TryGetGetter accepts has one.
+    private static string? NullDbType(ITypeSymbol type, INamedTypeSymbol? guidType)
+    {
+        var underlying = StripNullable(type);
+        return underlying.SpecialType switch
+        {
+            SpecialType.System_Int32 => "Int32",
+            SpecialType.System_Int64 => "Int64",
+            SpecialType.System_Int16 => "Int16",
+            SpecialType.System_Byte => "Byte",
+            SpecialType.System_Boolean => "Boolean",
+            SpecialType.System_String => "String",
+            SpecialType.System_Double => "Double",
+            SpecialType.System_Single => "Single",
+            SpecialType.System_Decimal => "Decimal",
+            SpecialType.System_DateTime => "DateTime",
+            _ when SymbolEqualityComparer.Default.Equals(underlying, guidType) => "Guid",
+            _ when underlying is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Byte } => "Binary",
+            _ => null,
+        };
     }
 
     private static bool IsNullable(ITypeSymbol type) =>

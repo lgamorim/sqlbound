@@ -159,6 +159,46 @@ public class QueryMethodEmissionTests
         AssertCompilesClean(outcome);
     }
 
+    [Theory]
+    [InlineData("byte[]?", "Binary")]
+    [InlineData("string?", "String")]
+    [InlineData("int?", "Int32")]
+    [InlineData("long?", "Int64")]
+    [InlineData("short?", "Int16")]
+    [InlineData("byte?", "Byte")]
+    [InlineData("bool?", "Boolean")]
+    [InlineData("double?", "Double")]
+    [InlineData("float?", "Single")]
+    [InlineData("decimal?", "Decimal")]
+    [InlineData("System.DateTime?", "DateTime")]
+    [InlineData("System.Guid?", "Guid")]
+    public void Should_BindATypedDBNull_When_ANullableParameterIsNull(string parameterType, string dbType)
+    {
+        var source = Prelude + $$"""
+            public static partial class ItemQueries
+            {
+                [SqlExecute("UPDATE items SET x = @value")]
+                public static partial Task<int> SetAsync(DbConnection connection, {{parameterType}} value);
+            }
+            """;
+
+        var outcome = GeneratorHarness.Run(source);
+
+        AssertCompilesClean(outcome);
+        var generated = Assert.Single(outcome.GeneratedSources).SourceText.ToString();
+        Assert.Contains("if (value is null)", generated);
+        Assert.Contains($"__parameter0.DbType = global::System.Data.DbType.{dbType};", generated);
+    }
+
+    [Fact]
+    public void Should_LeaveTheDbTypeToTheProvider_When_AParameterCannotBeNull()
+    {
+        var outcome = GeneratorHarness.Run(SingleRowSource);
+
+        AssertCompilesClean(outcome);
+        Assert.DoesNotContain("DbType", Assert.Single(outcome.GeneratedSources).SourceText.ToString());
+    }
+
     [Fact]
     public void Should_EmitFirstColumnScalarRead_When_ReturnTypeIsTaskOfScalar()
     {
@@ -455,7 +495,16 @@ public class QueryMethodEmissionTests
                         __command.Transaction = transaction;
                         global::System.Data.Common.DbParameter __parameter0 = __command.CreateParameter();
                         __parameter0.ParameterName = "@category";
-                        __parameter0.Value = (object?)category ?? global::System.DBNull.Value;
+                        if (category is null)
+                        {
+                            __parameter0.Value = global::System.DBNull.Value;
+                            __parameter0.DbType = global::System.Data.DbType.String;
+                        }
+                        else
+                        {
+                            __parameter0.Value = category;
+                        }
+
                         __command.Parameters.Add(__parameter0);
                         global::System.Data.Common.DbDataReader __reader = await __command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
                         try

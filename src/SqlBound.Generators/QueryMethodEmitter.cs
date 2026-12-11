@@ -115,13 +115,34 @@ internal static class QueryMethodEmitter
                 continue;
             }
 
-            var value = parameter.CanBeNull
-                ? $"(object?){parameter.Name} ?? global::System.DBNull.Value"
-                : parameter.Name;
-            line(depth + 2, $"global::System.Data.Common.DbParameter __parameter{scalarIndex} = __command.CreateParameter();");
-            line(depth + 2, $"__parameter{scalarIndex}.ParameterName = \"@{parameter.Name}\";");
-            line(depth + 2, $"__parameter{scalarIndex}.Value = {value};");
-            line(depth + 2, $"__command.Parameters.Add(__parameter{scalarIndex});");
+            var name = $"__parameter{scalarIndex}";
+            line(depth + 2, $"global::System.Data.Common.DbParameter {name} = __command.CreateParameter();");
+            line(depth + 2, $"{name}.ParameterName = \"@{parameter.Name}\";");
+            if (parameter.CanBeNull)
+            {
+                // Only a null gets a DbType: on a value it would override the provider's own
+                // inference (Npgsql picks timestamptz for a UTC DateTime; DbType.DateTime forces timestamp).
+                line(depth + 2, $"if ({parameter.Name} is null)");
+                line(depth + 2, "{");
+                line(depth + 3, $"{name}.Value = global::System.DBNull.Value;");
+                if (parameter.NullDbType is not null)
+                {
+                    line(depth + 3, $"{name}.DbType = global::System.Data.DbType.{parameter.NullDbType};");
+                }
+
+                line(depth + 2, "}");
+                line(depth + 2, "else");
+                line(depth + 2, "{");
+                line(depth + 3, $"{name}.Value = {parameter.Name};");
+                line(depth + 2, "}");
+                line(depth + 2, "");
+            }
+            else
+            {
+                line(depth + 2, $"{name}.Value = {parameter.Name};");
+            }
+
+            line(depth + 2, $"__command.Parameters.Add({name});");
             scalarIndex++;
         }
 

@@ -54,9 +54,11 @@ internal sealed record ContainingTypeModel(string Keyword, string Name);
 internal sealed record ColumnModel(string Name, string TypeText, string GetterInvocation, bool IsNullable);
 
 /// <summary>One parameter of the query method, classified by the role it plays in the generated body.
-/// <paramref name="CanBeNull"/> is meaningful for scalars only: it decides whether binding
-/// coalesces the argument to <c>DBNull.Value</c>.</summary>
-internal sealed record MethodParameterModel(string Name, string TypeText, ParameterKind Kind, bool CanBeNull = false);
+/// <paramref name="CanBeNull"/> and <paramref name="NullDbType"/> are meaningful for scalars only:
+/// a null argument binds as <c>DBNull.Value</c> with the <c>DbType</c> member named by
+/// <paramref name="NullDbType"/>, since some providers reject an untyped null.</summary>
+internal sealed record MethodParameterModel(
+    string Name, string TypeText, ParameterKind Kind, bool CanBeNull = false, string? NullDbType = null);
 
 /// <summary>The role a method parameter plays in the generated implementation.</summary>
 internal enum ParameterKind

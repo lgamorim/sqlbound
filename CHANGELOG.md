@@ -7,7 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `SqlParameters.Null<T>()` gives a NULL parameter a type: it binds as
+  `DBNull` with the `DbType` of `T`. SQL Server sends an untyped NULL as
+  `nvarchar`, which a `varbinary` column rejects, so
+  `new SqlParameters(("data", SqlParameters.Null<byte[]>()))` now stores a
+  NULL where `("data", (byte[]?)null)` fails. A plain `null` binds as before.
+
 ### Changed
+
+- `SqlSession.FetchScalarAsync<T>` converts a scalar of another type by fixed
+  rules, the same on every provider and in every culture, instead of
+  `Convert.ChangeType`:
+  - A number converts to any numeric type that holds it exactly. `2.5` read
+    as an `int`, an overflow, or a `long` too large for a `double` now throws
+    instead of rounding or wrapping.
+  - An integer converts to an enum, and `0` or `1` to `bool`.
+  - Text converts, with the invariant culture, to `decimal`, `Guid`,
+    `DateTime`, `DateOnly`, `TimeOnly`, `TimeSpan`, and to `DateTimeOffset`
+    when it carries an offset; SQLite's `"1.5"` reads as `1.5m` under
+    `de-DE` too. Text no longer converts to other numeric types.
+  - 16 bytes convert to `Guid`, a midnight `DateTime` to `DateOnly`, a
+    `TimeSpan` within a day to `TimeOnly`, and a UTC `DateTime` to
+    `DateTimeOffset`.
+  - Nothing else converts; anything-to-`string` now throws.
+
+  Every failure is an `InvalidOperationException` naming both types.
+- Generated `[SqlQuery]` and `[SqlExecute]` methods bind a null argument with
+  the `DbType` of the parameter's declared type, so a null `byte[]?` reaches
+  SQL Server as `varbinary` instead of `nvarchar`. A non-null argument is
+  bound as before, leaving the type to the provider.
+- `SqlParameters` rejects two names that differ only in case or in a leading
+  `@`, `:`, `$` or `?` marker, such as `id` and `@id`, or `id` and `ID`, which
+  used to pass construction and then fail at execution. A name that is only a
+  marker is rejected too.
 
 - `sqlbound database drop` now asks before dropping: it names the database
   and its server (never the password) and drops only on `y` or `yes`. It
@@ -39,6 +73,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A NULL parameter through `SqlSession` or a generated method no longer fails
+  against a SQL Server `varbinary` column with "Implicit conversion from data
+  type nvarchar to varbinary(max) is not allowed" (use
+  `SqlParameters.Null<T>()` with `SqlSession`; generated methods need no
+  change).
+- `SqlParameters.Items` returns a read-only view; casting it back to an array
+  or list can no longer change a set documented as immutable.
+- `SqlSession` accepts a connection whose state is `Open` together with
+  another flag, such as `Fetching`.
+- `SqlSession` no longer resumes on the caller's `SynchronizationContext`
+  after disposing a command, so a sync-over-async caller cannot deadlock
+  there.
 - `database drop` and `database create` no longer act on the wrong thing or
   report success without acting:
   - SQLite drop deleted any file `Data Source` named, `appsettings.json`
