@@ -140,6 +140,12 @@ internal static class ProjectCompiler
         startInfo.ArgumentList.Add("msbuild");
         startInfo.ArgumentList.Add(projectFile);
         startInfo.ArgumentList.Add("-nologo");
+
+        // All the work in this one process: no worker nodes, and none left idle afterwards for a
+        // later run to reuse. A reused node is not this process's child, so cancelling could not
+        // stop it, and it would go on working in the project's folder.
+        startInfo.ArgumentList.Add("-maxCpuCount:1");
+        startInfo.ArgumentList.Add("-nodeReuse:false");
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
