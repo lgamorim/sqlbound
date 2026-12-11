@@ -7,7 +7,46 @@ public sealed class ProjectDiscoveryTests : IDisposable
 {
     private readonly DirectoryInfo _project = Directory.CreateTempSubdirectory("sqlbound-discovery-tests-");
 
-    public void Dispose() => _project.Delete(recursive: true);
+    // TEMPORARY DIAGNOSTIC for the Windows CI failure; to be reverted.
+    private readonly DateTime _started = DateTime.Now;
+
+    public void Dispose()
+    {
+        try
+        {
+            _project.Delete(recursive: true);
+            return;
+        }
+        catch (IOException) when (OperatingSystem.IsWindows())
+        {
+        }
+
+        var report = new StringBuilder($"DIAG folder {_project.FullName} locked; test started {_started:HH:mm:ss.fff}\n");
+        var ps = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            "powershell",
+            "-NoProfile -Command \"Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -ge (Get-Date).AddSeconds(-60) } | ForEach-Object { '{0} parent={1} {2:HH:mm:ss.fff} {3}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate, $_.CommandLine }\"")
+        { RedirectStandardOutput = true, UseShellExecute = false })!;
+        report.Append(ps.StandardOutput.ReadToEnd());
+        ps.WaitForExit();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            Thread.Sleep(250);
+            try
+            {
+                _project.Delete(recursive: true);
+                report.Append($"DIAG deleted after {clock.ElapsedMilliseconds} ms\n");
+                throw new InvalidOperationException(report.ToString());
+            }
+            catch (IOException exception)
+            {
+                report.Append($"DIAG {clock.ElapsedMilliseconds} ms: {exception.Message}\n");
+            }
+        }
+
+        report.Append($"DIAG still locked; contents: {string.Join(", ", _project.EnumerateFileSystemInfos("*", SearchOption.AllDirectories).Select(info => info.FullName))}\n");
+        throw new InvalidOperationException(report.ToString());
+    }
 
     [Fact]
     public async Task Should_FindWhatTheCompilerCompiles_When_DiscoveringARealProject()
