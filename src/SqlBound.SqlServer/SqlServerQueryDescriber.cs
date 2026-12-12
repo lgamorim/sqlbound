@@ -7,8 +7,8 @@ namespace SqlBound.SqlServer;
 
 /// <summary>
 /// Describes a command text against a live SQL Server using <c>sp_describe_first_result_set</c>.
-/// Per ADR 0001 this round-trip belongs exclusively to the CLI <c>prepare</c> step — it must
-/// never run inside the Roslyn analyzer or at application runtime.
+/// Per ADRs 0001 and 0004 this round-trip belongs exclusively to the CLI <c>prepare</c> step — it
+/// must never run inside the Roslyn analyzer or at application runtime.
 /// </summary>
 public sealed class SqlServerQueryDescriber : IQueryDescriber
 {
