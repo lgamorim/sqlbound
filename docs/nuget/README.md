@@ -37,7 +37,7 @@ without a live database connection.
 | `SqlBound.Introspection` | Provider-neutral introspection contracts. |
 | `SqlBound.Migrations` | SQL-file migration model and ledger. |
 | `SqlBound.SqlServer` · `.Sqlite` · `.Npgsql` · `.MySql` | Per-provider introspection and type mapping. |
-| `sqlbound` (dotnet tool) | CLI: `prepare`, `verify`, `migrate`, `database`. |
+| `sqlbound` (dotnet tool) | CLI: `prepare`, `migrate`, `database`. |
 
 ## Providers
 
