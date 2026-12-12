@@ -10,8 +10,8 @@ namespace SqlBound.Npgsql;
 /// Describes a command text against a live PostgreSQL database using the extended query
 /// protocol's <c>Describe</c> message (<c>CommandBehavior.SchemaOnly</c>, which never executes
 /// the statement) plus one additional catalog lookup per direct table column for nullability.
-/// Per ADR 0001 this round-trip belongs exclusively to the CLI <c>prepare</c> step (or the opt-in
-/// MSBuild task) — it must never run inside the Roslyn analyzer or at application runtime.
+/// Per ADR 0001 this round-trip belongs exclusively to the CLI <c>prepare</c> step — it must
+/// never run inside the Roslyn analyzer or at application runtime.
 /// </summary>
 public sealed class NpgsqlQueryDescriber : IQueryDescriber
 {

@@ -19,8 +19,8 @@ namespace SqlBound.MySql;
 /// remains: a called procedure that ends the transaction itself (with <c>COMMIT</c>,
 /// <c>ROLLBACK</c>, <c>START TRANSACTION</c>, or any statement that commits implicitly, such as
 /// DDL, <c>GRANT</c>, <c>ANALYZE TABLE</c> or <c>FLUSH</c>) runs its later writes for real. Per ADR
-/// 0001 this round-trip belongs exclusively to the CLI <c>prepare</c> step (or the opt-in MSBuild
-/// task) — it must never run inside the Roslyn analyzer or at application runtime. Unlike the
+/// 0001 this round-trip belongs exclusively to the CLI <c>prepare</c> step — it must never run
+/// inside the Roslyn analyzer or at application runtime. Unlike the
 /// other three providers, MySQL has no server-side way to discover a statement's parameter names
 /// or types: <see cref="MySqlParameterScanner"/> finds the names by scanning the command text, and
 /// every parameter's <see cref="DescribedParameter.ClrTypeText"/> is <see langword="null"/> — MySQL

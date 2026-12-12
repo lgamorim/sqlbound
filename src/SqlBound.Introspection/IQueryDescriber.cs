@@ -5,8 +5,8 @@ namespace SqlBound.Introspection;
 /// <summary>
 /// Describes a command text's result columns and parameters against a live database connection.
 /// Implemented once per provider (SQL Server, SQLite, ...). Per ADR 0001 this round-trip belongs
-/// exclusively to the CLI <c>prepare</c> step (or an opt-in MSBuild task) — it must never run
-/// inside the Roslyn analyzer or at application runtime.
+/// exclusively to the CLI <c>prepare</c> step — it must never run inside the Roslyn analyzer or
+/// at application runtime.
 /// </summary>
 public interface IQueryDescriber
 {
