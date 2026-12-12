@@ -125,7 +125,8 @@ internal static class QueryMethodParser
             else if (TryGetGetter(parameter.Type, guidType, out _))
             {
                 var canBeNull = parameter.Type.IsReferenceType || IsNullable(parameter.Type);
-                parameters.Add(new MethodParameterModel(parameter.Name, typeText, ParameterKind.Scalar, canBeNull));
+                parameters.Add(new MethodParameterModel(
+                    parameter.Name, typeText, ParameterKind.Scalar, canBeNull, IsByteArray(StripNullable(parameter.Type))));
             }
             else
             {
@@ -409,6 +410,9 @@ internal static class QueryMethodParser
         };
         return getter is not null;
     }
+
+    private static bool IsByteArray(ITypeSymbol type) =>
+        type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Byte };
 
     private static bool IsNullable(ITypeSymbol type) =>
         type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }

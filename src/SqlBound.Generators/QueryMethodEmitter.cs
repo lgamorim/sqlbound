@@ -115,13 +115,36 @@ internal static class QueryMethodEmitter
                 continue;
             }
 
-            var value = parameter.CanBeNull
-                ? $"(object?){parameter.Name} ?? global::System.DBNull.Value"
-                : parameter.Name;
-            line(depth + 2, $"global::System.Data.Common.DbParameter __parameter{scalarIndex} = __command.CreateParameter();");
-            line(depth + 2, $"__parameter{scalarIndex}.ParameterName = \"@{parameter.Name}\";");
-            line(depth + 2, $"__parameter{scalarIndex}.Value = {value};");
-            line(depth + 2, $"__command.Parameters.Add(__parameter{scalarIndex});");
+            var name = $"__parameter{scalarIndex}";
+            line(depth + 2, $"global::System.Data.Common.DbParameter {name} = __command.CreateParameter();");
+            line(depth + 2, $"{name}.ParameterName = \"@{parameter.Name}\";");
+            if (parameter.CanBeNull && parameter.IsBinary)
+            {
+                // SQL Server sends an untyped null as nvarchar, which a varbinary column rejects.
+                // Unbounded binary, so ISNULL(@p, Col) cannot truncate the column to 8000 bytes.
+                // Other nulls stay untyped: a typed one without a scale or size changes what
+                // ISNULL computes (decimal(29,0) drops a column's decimals).
+                line(depth + 2, $"if ({parameter.Name} is null)");
+                line(depth + 2, "{");
+                line(depth + 3, $"{name}.Value = global::System.DBNull.Value;");
+                line(depth + 3, $"{name}.DbType = global::System.Data.DbType.Binary;");
+                line(depth + 3, $"{name}.Size = -1;");
+                line(depth + 2, "}");
+                line(depth + 2, "else");
+                line(depth + 2, "{");
+                line(depth + 3, $"{name}.Value = {parameter.Name};");
+                line(depth + 2, "}");
+                line(depth + 2, "");
+            }
+            else
+            {
+                var value = parameter.CanBeNull
+                    ? $"(object?){parameter.Name} ?? global::System.DBNull.Value"
+                    : parameter.Name;
+                line(depth + 2, $"{name}.Value = {value};");
+            }
+
+            line(depth + 2, $"__command.Parameters.Add({name});");
             scalarIndex++;
         }
 
