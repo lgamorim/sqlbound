@@ -7,8 +7,8 @@ namespace SqlBound.Sqlite;
 
 /// <summary>
 /// Describes a command text against a live SQLite database via <c>sqlite3_prepare_v2</c> and its
-/// companion metadata calls. Per ADR 0001 this belongs exclusively to the CLI <c>prepare</c> step
-/// (or the opt-in MSBuild task) — it must never run inside the Roslyn analyzer or at application
+/// companion metadata calls. Per ADRs 0001 and 0004 this belongs exclusively to the CLI
+/// <c>prepare</c> step — it must never run inside the Roslyn analyzer or at application
 /// runtime. Unlike SQL Server's <c>sp_describe_first_result_set</c>, SQLite can only report a
 /// declared type for a direct table column reference (<c>sqlite3_column_decltype</c> returns
 /// <see langword="null"/> for any computed expression, function call, or aggregate); describing
