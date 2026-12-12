@@ -13,6 +13,35 @@ the overlay. Sqlbound-specific conventions land in this file; corrections
 to a shared rule go upstream to `claude-rules` first and are then
 re-synced.
 
+## Design constraints
+
+Deliberate decisions, not suggestions.
+
+- Dapper coexistence is a hard requirement: both libraries coexist cleanly in
+  the same project, on the same `DbConnection` and `DbTransaction`, with zero
+  conflict. Concretely:
+  - Build on `System.Data.Common` primitives; never own or wrap connections.
+  - Define no extension method on `IDbConnection`/`DbConnection` named
+    `Query*`, `Execute*`, or `ExecuteScalar*` — those are Dapper's and cause
+    ambiguity errors when both namespaces are imported. Use generated static
+    partial methods (the primary API), or distinct verbs (`RunAsync`,
+    `FetchScalarAsync`) on the instance-based `SqlSession` for the dynamic
+    surface.
+  - No global static configuration state (Dapper's `SqlMapper` pattern):
+    conversions are resolved at compile time by the generator.
+  - SqlBound targets static, build-time-known queries; Dapper remains the tool
+    for runtime-composed SQL. Do not add features that chase Dapper's niche.
+- Code the source generator emits is straight-line `DbDataReader` code
+  (`GetInt32`, `IsDBNull`, …): no reflection and no IL emit, so it stays
+  Native AOT and trimming compatible.
+- Database round-trips (prepare/describe against `SQLBOUND_DATABASE_URL`)
+  happen only in the prepare step — never inside the Roslyn analyzer, which
+  validates only against the committed JSON snapshots in `.sqlbound/`.
+  `docs/adr/0001-verification-split.md` records this split.
+- Diagnostic IDs use the `SQLB###` prefix.
+- `SqlBound`, the runtime core, is dependency-free.
+- `SqlBound.Generators` is never a runtime dependency.
+
 ## Workflow — milestones, phases, versioning
 
 - For each milestone, draft a plan first and present it to the user; execution
