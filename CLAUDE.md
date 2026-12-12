@@ -21,7 +21,7 @@ The design constraints (Dapper coexistence, reflection-free generated code, no d
 - `SqlBound` — runtime core, `net8.0`+.
 - `SqlBound.Generators` — generator + analyzer, `netstandard2.0` (Roslyn requirement), packed into `analyzers/dotnet/cs`.
 - `SqlBound.SqlServer` / `.Sqlite` / `.Npgsql` / `.MySql` — per-provider introspection and type mapping.
-- `SqlBound.Cli` — dotnet tool: `prepare`, `verify`, `migrate add/run/revert`, `database create/drop`.
+- `SqlBound.Cli` — dotnet tool: `prepare` (`prepare --check` verifies the committed snapshots), `migrate add/run/revert`, `database create/drop`.
 
 ## Roadmap
 
