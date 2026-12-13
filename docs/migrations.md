@@ -195,7 +195,8 @@ dotnet sqlbound migrate revert
 
 Reports each migration's state without changing anything, not even creating the ledger table. On
 SQLite it does not create a database file that does not exist: it fails to connect, as on the
-other providers. A `file:` URI is opened as written, so its own `mode=` decides.
+other providers, and so does a `file:` URI. Only a URI that sets its own `mode=` is opened as
+written, so that mode decides.
 
 ```bash
 dotnet sqlbound migrate status
