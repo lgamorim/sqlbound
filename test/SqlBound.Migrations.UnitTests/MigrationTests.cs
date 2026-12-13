@@ -21,6 +21,13 @@ public sealed class MigrationTests
     }
 
     [Fact]
+    public void Should_ThrowArgumentNull_When_TheNameIsNull()
+    {
+        // The null-forgiving operator passes the null a caller without nullable checks could.
+        Assert.Throws<ArgumentNullException>(() => Create(null!));
+    }
+
+    [Fact]
     public void Should_Throw_When_TheNameIsLongerThanTwoHundredCharacters()
     {
         Assert.Throws<ArgumentException>(() => Create(new string('a', 201)));

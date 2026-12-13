@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Migration.MaxNameLength` (`200`), the longest migration name, which
+  `migrate add` and the migration loader share.
 - `SqlParameters.NullBinary` is a NULL that `SqlSession` binds as unbounded
   binary (`DbType.Binary`, size `-1`). SQL Server sends an untyped NULL as
   `nvarchar`, which a `varbinary` column rejects, so
@@ -89,7 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   characters ADR 0006 specifies, and the length of the MySQL and SQL Server
   ledgers' name column. Loading the migrations directory rejects a file whose
   name is longer or has any other character, naming the rule, and the
-  `Migration` record throws `ArgumentException` for such a name. Before,
+  `Migration` record throws `ArgumentException` for such a name
+  (`ArgumentNullException` for a null one). Before,
   `migrate run` failed on MySQL and SQL Server only when it inserted the
   ledger row, after the script had run. A directory with such a file, which
   `migrate add` never wrote, no longer loads: rename the file and keep its
@@ -120,6 +123,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The migration ledgers read `applied_on_utc` back as UTC; SQL Server, MySQL
   and SQLite returned it with an unspecified kind, and MySQL with
   `DateTimeKind=Local` tagged it local.
+- The MySQL ledger records a migration on a connection with
+  `DateTimeKind=Local`; MySqlConnector rejected the UTC time, after the
+  migration's script had already run.
 - The SQL Server ledger stores `applied_on_utc` as `datetime2`; untyped, the
   parameter was sent as `datetime`, which rounds to about 3 ms.
 - The PostgreSQL ledger no longer rejects a local `AppliedOnUtc`, and no

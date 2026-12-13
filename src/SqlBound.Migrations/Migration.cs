@@ -5,8 +5,8 @@ namespace SqlBound.Migrations;
 /// the rollback script when the migration is reversible.
 /// </summary>
 /// <param name="Version">The migration's timestamp version (<c>yyyyMMddHHmmss</c>).</param>
-/// <param name="Name">The migration's name slug: 1 to 200 characters of <c>[A-Za-z0-9_]</c>, which
-/// every provider's ledger can store.</param>
+/// <param name="Name">The migration's name slug: 1 to <see cref="MaxNameLength"/> characters of
+/// <c>[A-Za-z0-9_]</c>, which every provider's ledger can store.</param>
 /// <param name="UpScript">The forward script that <c>migrate run</c> applies.</param>
 /// <param name="DownScript">The rollback script, or <see langword="null"/> when the migration is irreversible.</param>
 /// <param name="Checksum">The SHA-256 checksum of the up-script, as stored in the ledger.</param>
@@ -16,11 +16,15 @@ public sealed record Migration(long Version, string Name, string UpScript, strin
     // script and then fail to be recorded because the ledger cannot store its name.
     private readonly string _name = ValidName(Name);
 
+    /// <summary>The longest name a migration can have: the length of the ledgers' name columns.</summary>
+    public const int MaxNameLength = 200;
+
     /// <summary>
-    /// The migration's name slug: 1 to 200 characters of <c>[A-Za-z0-9_]</c>, which every
-    /// provider's ledger can store.
+    /// The migration's name slug: 1 to <see cref="MaxNameLength"/> characters of
+    /// <c>[A-Za-z0-9_]</c>, which every provider's ledger can store.
     /// </summary>
-    /// <exception cref="ArgumentException">The name is empty, longer than 200 characters, or has another character.</exception>
+    /// <exception cref="ArgumentNullException">The name is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The name is empty, longer than <see cref="MaxNameLength"/> characters, or has another character.</exception>
     public string Name
     {
         get => _name;
@@ -30,10 +34,13 @@ public sealed record Migration(long Version, string Name, string UpScript, strin
     /// <summary>Whether the migration ships a rollback script and can therefore be reverted.</summary>
     public bool IsReversible => DownScript is not null;
 
-    private static string ValidName(string name) =>
-        MigrationFileName.IsValidName(name)
+    private static string ValidName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name, nameof(Name));
+        return MigrationFileName.IsValidName(name)
             ? name
             : throw new ArgumentException(
-                $"'{name}' is not a valid migration name; expected 1 to {MigrationFileName.MaxNameLength} characters of [A-Za-z0-9_].",
+                $"'{name}' is not a valid migration name; expected 1 to {MaxNameLength} characters of [A-Za-z0-9_].",
                 nameof(Name));
+    }
 }

@@ -24,7 +24,7 @@ internal static class MigrationPairing
             {
                 throw new MigrationFormatException(
                     $"'{fileName}' is not a valid migration file name; expected {{version}}_{{name}}.up.sql or .down.sql, "
-                    + $"where name is 1 to {MigrationFileName.MaxNameLength} characters of [A-Za-z0-9_].");
+                    + $"where name is 1 to {Migration.MaxNameLength} characters of [A-Za-z0-9_].");
             }
 
             var target = parsed.Direction == MigrationDirection.Up ? ups : downs;

@@ -157,6 +157,23 @@ public sealed class MySqlMigrationLedgerTests(MySqlFixture fixture)
         Assert.Equal(appliedOnUtc, read.AppliedOnUtc);
     }
 
+    [Fact]
+    public async Task Should_RecordTheUtcTime_When_TheConnectionTagsTimesAsLocal()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new MySqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var appliedOnUtc = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Utc);
+        var builder = new MySqlConnectionStringBuilder(fixture.GetConnectionString()) { DateTimeKind = MySqlDateTimeKind.Local };
+        await using var local = new MySqlConnection(builder.ConnectionString);
+        await local.OpenAsync(Token);
+
+        await ledger.RecordAppliedAsync(
+            local, null, new AppliedMigration(20260712143000, "first", "aaa", appliedOnUtc, 7), Token);
+
+        Assert.Equal(appliedOnUtc, Assert.Single(await ledger.GetAppliedAsync(connection, Token)).AppliedOnUtc);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<MySqlConnection> ResetAsync()

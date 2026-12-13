@@ -85,7 +85,9 @@ public sealed class MySqlMigrationLedger : IMigrationLedger
         command.Parameters.AddWithValue("@version", migration.Version);
         command.Parameters.AddWithValue("@name", migration.Name);
         command.Parameters.AddWithValue("@checksum", migration.Checksum);
-        command.Parameters.AddWithValue("@appliedOnUtc", migration.AppliedOnUtc);
+        // Unspecified: DATETIME has no zone, and a connection with DateTimeKind=Local rejects a Utc value.
+        command.Parameters.AddWithValue(
+            "@appliedOnUtc", DateTime.SpecifyKind(migration.AppliedOnUtc, DateTimeKind.Unspecified));
         command.Parameters.AddWithValue("@executionMs", migration.ExecutionMs);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

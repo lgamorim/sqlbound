@@ -95,7 +95,42 @@ public sealed class NpgsqlMigrationLedgerTests(PostgresFixture fixture)
         Assert.Equal(DateTimeKind.Utc, read.AppliedOnUtc.Kind);
     }
 
+    [Fact]
+    public async Task Should_Throw_When_TheRoleCannotReadTheLedger()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new NpgsqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        await ExecuteAsync(
+            connection,
+            """
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'sqlbound_no_ledger') THEN
+                    CREATE ROLE sqlbound_no_ledger;
+                END IF;
+            END $$;
+            SET ROLE sqlbound_no_ledger;
+            """);
+
+        try
+        {
+            // The role sees the table in pg_class but has no privilege on it.
+            await Assert.ThrowsAsync<PostgresException>(() => ledger.GetAppliedAsync(connection, Token));
+        }
+        finally
+        {
+            await ExecuteAsync(connection, "RESET ROLE;");
+        }
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static async Task ExecuteAsync(NpgsqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(Token);
+    }
 
     private async Task<NpgsqlConnection> ResetAsync()
     {

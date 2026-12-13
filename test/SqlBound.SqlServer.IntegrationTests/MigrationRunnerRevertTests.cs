@@ -54,6 +54,16 @@ public sealed class MigrationRunnerRevertTests(SqlServerFixture fixture)
             () => MigrationRunner.RevertAsync(connection, _ledger, [irreversible], Token));
     }
 
+    [Fact]
+    public async Task Should_RevertNothingWithoutCreatingTheLedger_When_TheLedgerTableDoesNotExist()
+    {
+        await using var connection = await ResetAsync();
+        var migration = new Migration(20260712100000, "create_a", "SELECT 1;", "SELECT 1;", Checksum("a"));
+
+        Assert.Null(await MigrationRunner.RevertAsync(connection, _ledger, [migration], Token));
+        Assert.False(await TableExistsAsync(connection, "_sqlbound_migrations"));
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static string Checksum(string seed) => seed.PadRight(64, '0');

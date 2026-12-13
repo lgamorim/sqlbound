@@ -39,6 +39,18 @@ public sealed class AppliedMigrationTests
     }
 
     [Fact]
+    public void Should_TakeTheTimeAsUtc_When_ItIsSetWithAWithExpressionAndItsKindIsUnspecified()
+    {
+        var migration = new AppliedMigration(20260712143000, "first", "aaa", DateTime.UnixEpoch, 7);
+        var unspecified = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Unspecified);
+
+        var changed = migration with { AppliedOnUtc = unspecified };
+
+        Assert.Equal(unspecified, changed.AppliedOnUtc);
+        Assert.Equal(DateTimeKind.Utc, changed.AppliedOnUtc.Kind);
+    }
+
+    [Fact]
     public void Should_ConvertTheTimeToUtc_When_ItIsSetWithAWithExpression()
     {
         var migration = new AppliedMigration(20260712143000, "first", "aaa", DateTime.UnixEpoch, 7);

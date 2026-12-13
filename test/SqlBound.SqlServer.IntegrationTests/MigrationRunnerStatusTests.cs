@@ -47,16 +47,6 @@ public sealed class MigrationRunnerStatusTests(SqlServerFixture fixture)
         Assert.False(await LedgerExistsAsync(connection));
     }
 
-    [Fact]
-    public async Task Should_RevertNothingWithoutCreatingTheLedger_When_TheLedgerTableDoesNotExist()
-    {
-        await using var connection = await ResetAsync();
-        var migration = new Migration(20260712100000, "create_a", "SELECT 1;", "SELECT 1;", Checksum("a"));
-
-        Assert.Null(await MigrationRunner.RevertAsync(connection, _ledger, [migration], Token));
-        Assert.False(await LedgerExistsAsync(connection));
-    }
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static async Task<bool> LedgerExistsAsync(SqlConnection connection)
