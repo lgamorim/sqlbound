@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using SqlBound.Migrations;
 
 namespace SqlBound.Cli;
 
@@ -59,7 +60,9 @@ internal static class MigrationScaffolder
             }
         }
 
-        return builder.ToString();
+        return builder.Length <= Migration.MaxNameLength
+            ? builder.ToString()
+            : builder.ToString(0, Migration.MaxNameLength).TrimEnd('_');
     }
 
     private static string WriteScript(

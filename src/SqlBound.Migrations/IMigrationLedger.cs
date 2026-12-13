@@ -23,10 +23,15 @@ public interface IMigrationLedger
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     Task EnsureCreatedAsync(DbConnection connection, CancellationToken cancellationToken);
 
-    /// <summary>Reads the applied migrations from the ledger, ordered ascending by version.</summary>
+    /// <summary>
+    /// Reads the applied migrations from the ledger, ordered ascending by version. Reads only: when
+    /// the ledger table does not exist, it returns empty rather than creating the table, so a
+    /// read-only login can report status. A table that exists but that the login cannot read is an
+    /// error, not an empty ledger.
+    /// </summary>
     /// <param name="connection">An open connection to the target database.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The applied migrations; empty when none have been applied.</returns>
+    /// <returns>The applied migrations; empty when none have been applied or the table does not exist.</returns>
     Task<IReadOnlyList<AppliedMigration>> GetAppliedAsync(DbConnection connection, CancellationToken cancellationToken);
 
     /// <summary>Records a migration as applied, on the given transaction.</summary>

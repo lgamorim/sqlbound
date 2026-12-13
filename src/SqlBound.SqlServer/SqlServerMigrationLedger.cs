@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using SqlBound.Migrations;
@@ -12,6 +13,7 @@ namespace SqlBound.SqlServer;
 public sealed class SqlServerMigrationLedger : IMigrationLedger
 {
     private const string TableName = "_sqlbound_migrations";
+    private const int InvalidObjectName = 208;
 
     /// <inheritdoc />
     public bool SupportsTransactionalDdl => true;
@@ -41,8 +43,20 @@ public sealed class SqlServerMigrationLedger : IMigrationLedger
         command.CommandText =
             $"SELECT version, name, checksum, applied_on_utc, execution_ms FROM dbo.{TableName} ORDER BY version;";
 
+        DbDataReader reader;
+        try
+        {
+            reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (SqlException exception) when (exception.Number == InvalidObjectName)
+        {
+            // Only "invalid object name" means no ledger. OBJECT_ID would also be NULL for a login
+            // without permission on the table, which must fail rather than report nothing applied.
+            return [];
+        }
+
         var applied = new List<AppliedMigration>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using var _ = reader.ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             applied.Add(new AppliedMigration(
@@ -70,7 +84,8 @@ public sealed class SqlServerMigrationLedger : IMigrationLedger
         command.Parameters.AddWithValue("@version", migration.Version);
         command.Parameters.AddWithValue("@name", migration.Name);
         command.Parameters.AddWithValue("@checksum", migration.Checksum);
-        command.Parameters.AddWithValue("@appliedOnUtc", migration.AppliedOnUtc);
+        // Typed: AddWithValue infers datetime, which rounds to about 3 ms.
+        command.Parameters.Add("@appliedOnUtc", SqlDbType.DateTime2).Value = migration.AppliedOnUtc;
         command.Parameters.AddWithValue("@executionMs", migration.ExecutionMs);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

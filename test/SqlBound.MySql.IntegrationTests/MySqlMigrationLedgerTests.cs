@@ -52,6 +52,128 @@ public sealed class MySqlMigrationLedgerTests(MySqlFixture fixture)
         Assert.Equal([first], await ledger.GetAppliedAsync(connection, Token));
     }
 
+    [Fact]
+    public async Task Should_ReadEmpty_When_TheLedgerTableDoesNotExist()
+    {
+        await using var connection = await ResetAsync();
+
+        Assert.Empty(await new MySqlMigrationLedger().GetAppliedAsync(connection, Token));
+    }
+
+    [Fact]
+    public async Task Should_ReadBackTheUtcTimeToTheMicrosecond_When_AMigrationIsRecorded()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new MySqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var appliedOnUtc = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Utc).AddTicks(1_234_560);
+        await ledger.RecordAppliedAsync(
+            connection, null, new AppliedMigration(20260712143000, "first", "aaa", appliedOnUtc, 7), Token);
+
+        var read = Assert.Single(await ledger.GetAppliedAsync(connection, Token));
+
+        Assert.Equal(appliedOnUtc, read.AppliedOnUtc);
+        Assert.Equal(DateTimeKind.Utc, read.AppliedOnUtc.Kind);
+    }
+
+    [Fact]
+    public async Task Should_StoreTheUtcInstant_When_TheRecordedTimeIsLocal()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new MySqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var local = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Local);
+        Assert.SkipWhen(
+            TimeZoneInfo.Local.GetUtcOffset(local) == TimeSpan.Zero,
+            "The local zone is UTC on this date, so a local time converts to itself.");
+        await ledger.RecordAppliedAsync(
+            connection, null, new AppliedMigration(20260712143000, "first", "aaa", local, 7), Token);
+
+        var read = Assert.Single(await ledger.GetAppliedAsync(connection, Token));
+
+        Assert.Equal(local.ToUniversalTime(), read.AppliedOnUtc);
+        Assert.Equal(DateTimeKind.Utc, read.AppliedOnUtc.Kind);
+    }
+
+    [Fact]
+    public async Task Should_Throw_When_TheUserCannotReadTheLedger()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new MySqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var root = new MySqlConnectionStringBuilder(fixture.GetConnectionString()) { UserID = "root" };
+        await using (var admin = new MySqlConnection(root.ConnectionString))
+        {
+            await admin.OpenAsync(Token);
+            await using var command = admin.CreateCommand();
+            // information_schema hides every table this user has no privilege on, the ledger included.
+            command.CommandText =
+                $"""
+                CREATE USER IF NOT EXISTS 'sqlbound_no_ledger'@'%' IDENTIFIED BY 'no-ledger';
+                GRANT SELECT ON `{connection.Database}`.items TO 'sqlbound_no_ledger'@'%';
+                """;
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        var builder = new MySqlConnectionStringBuilder(fixture.GetConnectionString())
+        {
+            UserID = "sqlbound_no_ledger",
+            Password = "no-ledger",
+        };
+        await using var restricted = new MySqlConnection(builder.ConnectionString);
+        await restricted.OpenAsync(Token);
+
+        await Assert.ThrowsAsync<MySqlException>(() => ledger.GetAppliedAsync(restricted, Token));
+    }
+
+    [Fact]
+    public async Task Should_Throw_When_TheConnectionHasNoDatabase()
+    {
+        var builder = new MySqlConnectionStringBuilder(fixture.GetConnectionString()) { Database = "" };
+        await using var connection = new MySqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
+
+        await Assert.ThrowsAsync<MySqlException>(() => new MySqlMigrationLedger().GetAppliedAsync(connection, Token));
+    }
+
+    [Fact]
+    public async Task Should_ReadTheStoredTimeAsUtc_When_TheConnectionTagsTimesAsLocal()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new MySqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var appliedOnUtc = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Utc);
+        Assert.SkipWhen(
+            TimeZoneInfo.Local.GetUtcOffset(appliedOnUtc) == TimeSpan.Zero,
+            "The local zone is UTC on this date, so a time tagged local reads the same as UTC.");
+        await ledger.RecordAppliedAsync(
+            connection, null, new AppliedMigration(20260712143000, "first", "aaa", appliedOnUtc, 7), Token);
+        var builder = new MySqlConnectionStringBuilder(fixture.GetConnectionString()) { DateTimeKind = MySqlDateTimeKind.Local };
+        await using var local = new MySqlConnection(builder.ConnectionString);
+        await local.OpenAsync(Token);
+
+        var read = Assert.Single(await ledger.GetAppliedAsync(local, Token));
+
+        Assert.Equal(appliedOnUtc, read.AppliedOnUtc);
+    }
+
+    [Fact]
+    public async Task Should_RecordTheUtcTime_When_TheConnectionTagsTimesAsLocal()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new MySqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var appliedOnUtc = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Utc);
+        var builder = new MySqlConnectionStringBuilder(fixture.GetConnectionString()) { DateTimeKind = MySqlDateTimeKind.Local };
+        await using var local = new MySqlConnection(builder.ConnectionString);
+        await local.OpenAsync(Token);
+
+        await ledger.RecordAppliedAsync(
+            local, null, new AppliedMigration(20260712143000, "first", "aaa", appliedOnUtc, 7), Token);
+
+        Assert.Equal(appliedOnUtc, Assert.Single(await ledger.GetAppliedAsync(connection, Token)).AppliedOnUtc);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<MySqlConnection> ResetAsync()

@@ -61,6 +61,49 @@ public sealed class SqliteMigrationLedgerTests : IDisposable
         Assert.Equal([first], await ledger.GetAppliedAsync(connection, Token));
     }
 
+    [Fact]
+    public async Task Should_ReadEmpty_When_TheLedgerTableDoesNotExist()
+    {
+        await using var connection = await OpenAsync();
+
+        Assert.Empty(await new SqliteMigrationLedger().GetAppliedAsync(connection, Token));
+    }
+
+    [Fact]
+    public async Task Should_ReadBackTheUtcTimeToTheMicrosecond_When_AMigrationIsRecorded()
+    {
+        await using var connection = await OpenAsync();
+        var ledger = new SqliteMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var appliedOnUtc = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Utc).AddTicks(1_234_560);
+        await ledger.RecordAppliedAsync(
+            connection, null, new AppliedMigration(20260712143000, "first", "aaa", appliedOnUtc, 7), Token);
+
+        var read = Assert.Single(await ledger.GetAppliedAsync(connection, Token));
+
+        Assert.Equal(appliedOnUtc, read.AppliedOnUtc);
+        Assert.Equal(DateTimeKind.Utc, read.AppliedOnUtc.Kind);
+    }
+
+    [Fact]
+    public async Task Should_StoreTheUtcInstant_When_TheRecordedTimeIsLocal()
+    {
+        await using var connection = await OpenAsync();
+        var ledger = new SqliteMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var local = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Local);
+        Assert.SkipWhen(
+            TimeZoneInfo.Local.GetUtcOffset(local) == TimeSpan.Zero,
+            "The local zone is UTC on this date, so a local time converts to itself.");
+        await ledger.RecordAppliedAsync(
+            connection, null, new AppliedMigration(20260712143000, "first", "aaa", local, 7), Token);
+
+        var read = Assert.Single(await ledger.GetAppliedAsync(connection, Token));
+
+        Assert.Equal(local.ToUniversalTime(), read.AppliedOnUtc);
+        Assert.Equal(DateTimeKind.Utc, read.AppliedOnUtc.Kind);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<SqliteConnection> OpenAsync()

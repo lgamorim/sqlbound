@@ -14,6 +14,28 @@ public sealed class MigrationFileNameTests
     }
 
     [Fact]
+    public void Should_Parse_When_TheNameIsTwoHundredCharacters()
+    {
+        var name = new string('a', 200);
+
+        Assert.True(MigrationFileName.TryParse($"20260712143000_{name}.up.sql", out var result));
+        Assert.Equal(name, result.Name);
+    }
+
+    [Theory]
+    [InlineData("20260712143000_{0}.up.sql")]
+    [InlineData("20260712143000_create-items.up.sql")]
+    [InlineData("20260712143000_create items.up.sql")]
+    [InlineData("20260712143000_créer.up.sql")]
+    [InlineData("20260712143000_create.items.up.sql")]
+    public void Should_ReturnFalse_When_TheNameIsNotASlugOfAtMostTwoHundredCharacters(string template)
+    {
+        var fileName = string.Format(System.Globalization.CultureInfo.InvariantCulture, template, new string('a', 201));
+
+        Assert.False(MigrationFileName.TryParse(fileName, out _));
+    }
+
+    [Fact]
     public void Should_ParseDirectionDown_When_DownFile()
     {
         var parsed = MigrationFileName.TryParse("20260712143000_create_items.down.sql", out var result);

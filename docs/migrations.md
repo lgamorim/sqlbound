@@ -21,7 +21,8 @@ migrations/
 
 - **Version** — the leading `yyyyMMddHHmmss` UTC timestamp. Timestamps sort chronologically and,
   unlike sequential numbers, do not collide when two branches each add a migration.
-- **Name** — a `snake_case` slug describing the change.
+- **Name** — a `snake_case` slug describing the change: 1 to 200 characters of `[A-Za-z0-9_]`,
+  which every provider's ledger can store.
 - **Direction** — `.up.sql` is applied going forward; `.down.sql` reverses it.
 
 The down script is optional *per migration*. A migration with only an up file is **irreversible**:
@@ -30,19 +31,24 @@ one-way changes (data backfills, drops) this way with `migrate add --irreversibl
 
 Each file is ordinary SQL — no magic comments, no in-file section markers — so you can run one
 directly in any client. The directory is validated as a set when it is loaded: a malformed file
-name, a duplicated version, an up/down pair whose names disagree, or a rollback with no matching
-forward script is rejected.
+name (including a name over 200 characters or with any other character), a duplicated version, an
+up/down pair whose names disagree, or a rollback with no matching forward script is rejected.
 
 ## The ledger
 
-Applied migrations are recorded in a table named `_sqlbound_migrations`, created on demand:
+Applied migrations are recorded in a table named `_sqlbound_migrations`, which `migrate run` creates
+on first use. `migrate status` never creates it: with no table it reports every migration pending,
+so it works with a login that can only read. `migrate revert` with no table reports nothing to
+revert and creates nothing; with a migration to revert it runs the down script and deletes the
+ledger row, which needs the permissions those take. A login that cannot read the ledger table is an
+error, not an empty ledger.
 
 | Column           | Meaning                                      |
 | ---------------- | -------------------------------------------- |
 | `version`        | The migration's timestamp version (primary key) |
 | `name`           | The migration's name slug                    |
 | `checksum`       | SHA-256 of the applied up-script             |
-| `applied_on_utc` | When the migration was applied               |
+| `applied_on_utc` | When the migration was applied, in UTC       |
 | `execution_ms`   | How long the up-script took                  |
 
 The checksum covers the up-script only, with line endings normalized to `\n` first (so a CRLF
@@ -65,7 +71,8 @@ dotnet sqlbound migrate add "backfill emails" --irreversible
 # created ./migrations/20260712150000_backfill_emails.up.sql
 ```
 
-- The name is slugged to `snake_case`; `"create items"` becomes `create_items`.
+- The name is slugged to `snake_case`; `"create items"` becomes `create_items`. A slug longer than
+  200 characters is cut to 200.
 - `--migrations <dir>` sets the directory (default `./migrations`); it is created if missing.
 - `--irreversible` writes only the up script.
 
@@ -118,7 +125,8 @@ dotnet sqlbound migrate revert
 
 ### `migrate status`
 
-Reports each migration's state without changing anything:
+Reports each migration's state without changing anything, not even creating the ledger table (on
+SQLite, a database file that does not exist is still created empty):
 
 ```bash
 dotnet sqlbound migrate status

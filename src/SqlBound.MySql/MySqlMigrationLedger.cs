@@ -41,15 +41,30 @@ public sealed class MySqlMigrationLedger : IMigrationLedger
         command.CommandText =
             $"SELECT version, name, checksum, applied_on_utc, execution_ms FROM {TableName} ORDER BY version;";
 
+        DbDataReader reader;
+        try
+        {
+            reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (MySqlException exception) when (exception.ErrorCode == MySqlErrorCode.NoSuchTable)
+        {
+            // Only "no such table" means no ledger. information_schema would also hide a table the
+            // user has no privilege on, and DATABASE() is NULL with no database selected; both must
+            // fail rather than report nothing applied.
+            return [];
+        }
+
         var applied = new List<AppliedMigration>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using var _ = reader.ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             applied.Add(new AppliedMigration(
                 reader.GetInt64(0),
                 reader.GetString(1),
                 reader.GetString(2),
-                reader.GetDateTime(3),
+                // DATETIME has no zone and the ledger stores UTC; the connection's DateTimeKind
+                // option would otherwise tag it Local and shift it on normalization.
+                DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc),
                 reader.GetInt64(4)));
         }
 
@@ -70,7 +85,9 @@ public sealed class MySqlMigrationLedger : IMigrationLedger
         command.Parameters.AddWithValue("@version", migration.Version);
         command.Parameters.AddWithValue("@name", migration.Name);
         command.Parameters.AddWithValue("@checksum", migration.Checksum);
-        command.Parameters.AddWithValue("@appliedOnUtc", migration.AppliedOnUtc);
+        // Unspecified: DATETIME has no zone, and a connection with DateTimeKind=Local rejects a Utc value.
+        command.Parameters.AddWithValue(
+            "@appliedOnUtc", DateTime.SpecifyKind(migration.AppliedOnUtc, DateTimeKind.Unspecified));
         command.Parameters.AddWithValue("@executionMs", migration.ExecutionMs);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

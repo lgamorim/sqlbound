@@ -52,7 +52,85 @@ public sealed class NpgsqlMigrationLedgerTests(PostgresFixture fixture)
         Assert.Equal([first], await ledger.GetAppliedAsync(connection, Token));
     }
 
+    [Fact]
+    public async Task Should_ReadEmpty_When_TheLedgerTableDoesNotExist()
+    {
+        await using var connection = await ResetAsync();
+
+        Assert.Empty(await new NpgsqlMigrationLedger().GetAppliedAsync(connection, Token));
+    }
+
+    [Fact]
+    public async Task Should_ReadBackTheUtcTimeToTheMicrosecond_When_AMigrationIsRecorded()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new NpgsqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var appliedOnUtc = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Utc).AddTicks(1_234_560);
+        await ledger.RecordAppliedAsync(
+            connection, null, new AppliedMigration(20260712143000, "first", "aaa", appliedOnUtc, 7), Token);
+
+        var read = Assert.Single(await ledger.GetAppliedAsync(connection, Token));
+
+        Assert.Equal(appliedOnUtc, read.AppliedOnUtc);
+        Assert.Equal(DateTimeKind.Utc, read.AppliedOnUtc.Kind);
+    }
+
+    [Fact]
+    public async Task Should_StoreTheUtcInstant_When_TheRecordedTimeIsLocal()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new NpgsqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        var local = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Local);
+        Assert.SkipWhen(
+            TimeZoneInfo.Local.GetUtcOffset(local) == TimeSpan.Zero,
+            "The local zone is UTC on this date, so a local time converts to itself.");
+        await ledger.RecordAppliedAsync(
+            connection, null, new AppliedMigration(20260712143000, "first", "aaa", local, 7), Token);
+
+        var read = Assert.Single(await ledger.GetAppliedAsync(connection, Token));
+
+        Assert.Equal(local.ToUniversalTime(), read.AppliedOnUtc);
+        Assert.Equal(DateTimeKind.Utc, read.AppliedOnUtc.Kind);
+    }
+
+    [Fact]
+    public async Task Should_Throw_When_TheRoleCannotReadTheLedger()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new NpgsqlMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        await ExecuteAsync(
+            connection,
+            """
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'sqlbound_no_ledger') THEN
+                    CREATE ROLE sqlbound_no_ledger;
+                END IF;
+            END $$;
+            SET ROLE sqlbound_no_ledger;
+            """);
+
+        try
+        {
+            // The role sees the table in pg_class but has no privilege on it.
+            await Assert.ThrowsAsync<PostgresException>(() => ledger.GetAppliedAsync(connection, Token));
+        }
+        finally
+        {
+            await ExecuteAsync(connection, "RESET ROLE;");
+        }
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static async Task ExecuteAsync(NpgsqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(Token);
+    }
 
     private async Task<NpgsqlConnection> ResetAsync()
     {

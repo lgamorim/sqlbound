@@ -52,6 +52,20 @@ public sealed class MigrationDirectoryTests : IDisposable
         Assert.Equal([20260712143000, 20260712150000], migrations.Select(migration => migration.Version));
     }
 
+    [Theory]
+    [InlineData("create-items")]
+    [InlineData("create items")]
+    [InlineData("{0}")]
+    public void Should_Throw_When_AMigrationNameIsNotASlugOfAtMostTwoHundredCharacters(string template)
+    {
+        var name = string.Format(System.Globalization.CultureInfo.InvariantCulture, template, new string('a', 201));
+        Write($"20260712143000_{name}.up.sql", "SELECT 1;");
+
+        var exception = Assert.Throws<MigrationFormatException>(() => MigrationDirectory.Load(_directory));
+
+        Assert.Contains("[A-Za-z0-9_]", exception.Message);
+    }
+
     [Fact]
     public void Should_ReturnEmpty_When_DirectoryHasNoMigrations()
     {

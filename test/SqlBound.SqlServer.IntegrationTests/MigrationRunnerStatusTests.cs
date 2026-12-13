@@ -35,7 +35,26 @@ public sealed class MigrationRunnerStatusTests(SqlServerFixture fixture)
         Assert.Empty(await MigrationRunner.StatusAsync(connection, _ledger, [], Token));
     }
 
+    [Fact]
+    public async Task Should_ReportPendingWithoutCreatingTheLedger_When_TheLedgerTableDoesNotExist()
+    {
+        await using var connection = await ResetAsync();
+        var migration = new Migration(20260712100000, "create_a", "SELECT 1;", "SELECT 1;", Checksum("a"));
+
+        var report = await MigrationRunner.StatusAsync(connection, _ledger, [migration], Token);
+
+        Assert.Equal(MigrationState.Pending, Assert.Single(report).State);
+        Assert.False(await LedgerExistsAsync(connection));
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static async Task<bool> LedgerExistsAsync(SqlConnection connection)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT CASE WHEN OBJECT_ID(N'dbo._sqlbound_migrations', N'U') IS NULL THEN 0 ELSE 1 END;";
+        return (int)(await command.ExecuteScalarAsync(Token))! == 1; // CASE always yields a row.
+    }
 
     private static string Checksum(string seed) => seed.PadRight(64, '0');
 
