@@ -22,6 +22,13 @@ internal static class ScalarConverter
         NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign
         | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
 
+    // Date text in the ISO 8601 forms providers write, SQLite's among them: a full date, then
+    // optionally a time after a space or "T", a fraction, and "Z" or an offset. Each names its year,
+    // so none takes one from the clock, as "Dec 11" would under DateTime.Parse.
+    private const string IsoDate = "yyyy-MM-dd";
+
+    private static readonly string[] IsoDateTimes = BuildIsoDateTimes();
+
     /// <summary>
     /// Converts <paramref name="value"/>, which is never null or <see cref="DBNull"/>, to
     /// <paramref name="target"/>, a non-nullable type.
@@ -54,7 +61,7 @@ internal static class ScalarConverter
             _ when target == typeof(DateOnly) && value is DateTime dateTime => dateTime.TimeOfDay == TimeSpan.Zero
                 ? DateOnly.FromDateTime(dateTime)
                 : throw new OverflowException($"'{dateTime:O}' has a time of day, which a '{typeof(DateOnly)}' would lose."),
-            _ when target == typeof(DateOnly) && value is string text => DateOnly.Parse(text, CultureInfo.InvariantCulture),
+            _ when target == typeof(DateOnly) && value is string text => DateOnly.ParseExact(text, IsoDate, CultureInfo.InvariantCulture),
             _ when target == typeof(TimeOnly) && value is TimeSpan timeSpan => timeSpan >= TimeSpan.Zero && timeSpan < TimeSpan.FromDays(1)
                 ? TimeOnly.FromTimeSpan(timeSpan)
                 : throw new OverflowException($"'{timeSpan}' is not a time of day."),
@@ -87,30 +94,37 @@ internal static class ScalarConverter
             : throw new FormatException($"'{text}' has no hours and minutes.");
 
     // Text with an offset names an instant, which reads as UTC; text without one reads as the wall
-    // time it names. The instant comes from DateTimeOffset.Parse, which rejects one outside
-    // DateTime's range where AdjustToUniversal would clamp it to MinValue or MaxValue.
+    // time it names. The instant comes from DateTimeOffset, which rejects one outside DateTime's
+    // range that AdjustToUniversal would misplace.
     private static DateTime ParseDateTime(string text) =>
-        ParseDated(text) is { Kind: DateTimeKind.Unspecified } wallTime
+        ParseIsoDateTime(text) is { Kind: DateTimeKind.Unspecified } wallTime
             ? wallTime
-            : DateTimeOffset.Parse(text, CultureInfo.InvariantCulture).UtcDateTime;
+            : DateTimeOffset.ParseExact(text, IsoDateTimes, CultureInfo.InvariantCulture, DateTimeStyles.None).UtcDateTime;
 
     // Text with no offset would otherwise take the machine's local one; it names no single instant.
     private static DateTimeOffset ParseDateTimeOffset(string text) =>
-        ParseDated(text).Kind == DateTimeKind.Unspecified
+        ParseIsoDateTime(text).Kind == DateTimeKind.Unspecified
             ? throw new FormatException($"'{text}' names no offset, so it has no single '{typeof(DateTimeOffset)}'.")
-            : DateTimeOffset.Parse(text, CultureInfo.InvariantCulture);
+            : DateTimeOffset.ParseExact(text, IsoDateTimes, CultureInfo.InvariantCulture, DateTimeStyles.None);
 
-    // Parses text that must name a date, without the machine's time zone or clock playing a part.
     // AdjustToUniversal turns text with an offset into UTC by that offset alone, and leaves text
-    // without one as the wall time it names, of Kind Unspecified. Text with no date takes
-    // 0001-01-01 in one parse and today in the other, so the two differ only then.
-    private static DateTime ParseDated(string text)
+    // without one as the wall time it names, of Kind Unspecified: the machine's zone plays no part.
+    private static DateTime ParseIsoDateTime(string text) =>
+        DateTime.ParseExact(text, IsoDateTimes, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
+
+    private static string[] BuildIsoDateTimes()
     {
-        var parsed = DateTime.Parse(
-            text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.NoCurrentDateDefault);
-        return parsed == DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal)
-            ? parsed
-            : throw new FormatException($"'{text}' names no date.");
+        var formats = new List<string> { IsoDate };
+        foreach (var separator in new[] { " ", "'T'" })
+        {
+            foreach (var time in new[] { "HH:mm", "HH:mm:ss", "HH:mm:ss.FFFFFFF" })
+            {
+                formats.Add($"{IsoDate}{separator}{time}");
+                formats.Add($"{IsoDate}{separator}{time}K");
+            }
+        }
+
+        return [.. formats];
     }
 
     // decimal.Parse rounds text past 28 digits, or below 1e-28, without a word; this compares the

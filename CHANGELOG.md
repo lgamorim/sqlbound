@@ -30,12 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A whole number converts to an enum, and `0` or `1` to `bool`, whatever
     its numeric type: Postgres and MySQL return `SUM` as a `decimal`.
   - Text converts, with the invariant culture, to `decimal` when no digit is
-    lost, `Guid`, `DateOnly`, `TimeOnly`, and `TimeSpan` in the constant
-    (`"c"`) format SQLite writes, `[-][d.]hh:mm[:ss[.fffffff]]`. Text that names a date
-    converts to `DateTime`, as UTC when it has an offset, so the machine's
-    time zone plays no part, and, when it has an offset, to
-    `DateTimeOffset`. SQLite's `"1.5"` reads as `1.5m` under `de-DE` too.
-    Text no longer converts to other numeric types.
+    lost, `Guid`, `TimeOnly`, and `TimeSpan` in the constant (`"c"`) format
+    SQLite writes, `[-][d.]hh:mm[:ss[.fffffff]]`. SQLite's `"1.5"` reads as
+    `1.5m` under `de-DE` too. Text no longer converts to other numeric types.
+  - Date text converts only in the ISO 8601 forms providers write, so neither
+    the clock nor the machine's time zone plays a part: `yyyy-MM-dd` to
+    `DateOnly`; that date, optionally followed by a space or `T`, a time, a
+    fraction, and `Z` or an offset, to `DateTime`, as UTC when it has an
+    offset, and, when it has an offset, to `DateTimeOffset`. Text such as
+    `Dec 11` or `12/11/2026`, which took a year or an order from the clock
+    or the culture, now throws.
   - 16 bytes convert to `Guid`, a midnight `DateTime` to `DateOnly`, a
     `TimeSpan` within a day to `TimeOnly`, and a UTC `DateTime` to
     `DateTimeOffset`.

@@ -74,6 +74,10 @@ public class SqlSessionScalarConversionTests
         { "0001-01-01 00:00:00+00:00", typeof(DateTimeOffset), DateTimeOffset.MinValue },
         { "9999-12-31 23:59:59.9999999+00:00", typeof(DateTimeOffset), DateTimeOffset.MaxValue },
         { "0001-01-02 03:00:00+00:00", typeof(DateTimeOffset), new DateTimeOffset(1, 1, 2, 3, 0, 0, TimeSpan.Zero) },
+        { "2026-12-11T13:45", typeof(DateTime), new DateTime(2026, 12, 11, 13, 45, 0) },
+        { "2026-12-11 13:45:00.1234567", typeof(DateTime), new DateTime(2026, 12, 11, 13, 45, 0).AddTicks(1_234_567) },
+        { "2026-12-11 13:45:00.5+02:00", typeof(DateTimeOffset), new DateTimeOffset(2026, 12, 11, 13, 45, 0, 500, TimeSpan.FromHours(2)) },
+        { "01:02", typeof(TimeSpan), new TimeSpan(1, 2, 0) },
     };
 
     public static TheoryData<object, Type> NotConvertible => new()
@@ -124,6 +128,13 @@ public class SqlSessionScalarConversionTests
         { "", typeof(DateTime) },
         { "", typeof(DateTimeOffset) },
         { "", typeof(TimeSpan) },
+        { "Dec 11", typeof(DateTime) },
+        { "12-11", typeof(DateTime) },
+        { "12/11/2026", typeof(DateTime) },
+        { "12-11", typeof(DateOnly) },
+        { "11 December 2026", typeof(DateOnly) },
+        { "Dec 11 2026 13:45 +02:00", typeof(DateTimeOffset) },
+        { true, typeof(int) },
     };
 
     [Theory]

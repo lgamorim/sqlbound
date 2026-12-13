@@ -64,10 +64,13 @@ public sealed class SqlSession
     /// <see cref="decimal"/>, a <see cref="double"/> or <see cref="float"/> counts as the shortest
     /// digits that print it, so <c>0.1</c> reads as <c>0.1m</c>. A whole number converts to an enum
     /// and, when it is 0 or 1, to <see cref="bool"/>. Text converts, with the invariant culture, to
-    /// <see cref="decimal"/> when no digit is lost, <see cref="Guid"/>, <see cref="DateOnly"/>,
-    /// <see cref="TimeOnly"/>, <see cref="TimeSpan"/> in the constant (<c>"c"</c>) format SQLite
-    /// writes, <c>[-][d.]hh:mm[:ss[.fffffff]]</c>, and, when it names a date, <see cref="DateTime"/> (as UTC when it has an offset) and,
-    /// when it also has an offset, <see cref="DateTimeOffset"/>. Sixteen bytes convert to <see cref="Guid"/>, a midnight
+    /// <see cref="decimal"/> when no digit is lost, <see cref="Guid"/>, <see cref="TimeOnly"/>, and
+    /// <see cref="TimeSpan"/> in the constant (<c>"c"</c>) format SQLite writes,
+    /// <c>[-][d.]hh:mm[:ss[.fffffff]]</c>. Date text converts only in the ISO 8601 forms providers
+    /// write: <c>yyyy-MM-dd</c> to <see cref="DateOnly"/>; that date, optionally followed by a
+    /// space or <c>T</c>, a time, a fraction, and <c>Z</c> or an offset, to <see cref="DateTime"/>
+    /// (as UTC when it has an offset) and, when it has an offset, to <see cref="DateTimeOffset"/>.
+    /// Sixteen bytes convert to <see cref="Guid"/>, a midnight
     /// <see cref="DateTime"/> to <see cref="DateOnly"/>, a <see cref="TimeSpan"/> within a day to
     /// <see cref="TimeOnly"/>, and a UTC <see cref="DateTime"/> to <see cref="DateTimeOffset"/>.
     /// Nothing else converts.
