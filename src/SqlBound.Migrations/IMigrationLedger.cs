@@ -31,8 +31,9 @@ public interface IMigrationLedger
     /// Takes the database's migration lock where the provider has one, waiting while another
     /// connection holds it, so concurrent runs and reverts take turns instead of applying a
     /// migration twice. The session holds the lock: disposing the result releases it, and so does
-    /// closing the connection, so a run that crashes does not leave the database locked. The wait
-    /// has no timeout; cancel the token to stop waiting. A provider with no such lock, as SQLite,
+    /// the end of the session, so a run that crashes does not leave the database locked. A pooled
+    /// connection's session outlives its disposal until the pool reuses or closes it, so dispose the
+    /// result before the connection. The wait has no timeout; cancel the token to stop waiting. A provider with no such lock, as SQLite,
     /// returns at once and documents what protects it instead.
     /// </summary>
     /// <param name="connection">An open connection to the target database.</param>

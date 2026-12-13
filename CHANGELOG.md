@@ -48,7 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cut off and rolled back on every run. A connection string's `Command
   Timeout` no longer applies to them; use `--command-timeout`. SQLite keeps
   the connection's timeout, which there bounds only the wait for another
-  connection's lock, and `--command-timeout` sets that wait.
+  connection's lock: a migration in a transaction waits for its
+  `Default Timeout` when the transaction begins, and `--command-timeout`
+  sets only the wait of a script outside a transaction.
 - `migrate revert` refuses to revert a migration whose up-script was edited
   since it was applied, as `migrate run` refuses to continue past one: its
   down-script may not undo what ran. The down-script itself can still be
@@ -155,6 +157,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a severity-20 SQL Server error) is reported as `MigrationExecutionException`
   with that error; the failed rollback that followed replaced it with an
   `ObjectDisposedException` on PostgreSQL.
+- A migration whose transaction cannot begin, as when another SQLite
+  connection holds the write lock past the `Default Timeout`, is reported as
+  `MigrationExecutionException` naming the migration, like any other failure
+  of its script, instead of as the provider's bare exception.
 - The XML docs of `MigrationRunner`, `IMigrationLedger` and
   `MigrationExecutionException`, and `docs/migrations.md`, no longer say
   every migration is rolled back on failure, which is false on MySQL. The

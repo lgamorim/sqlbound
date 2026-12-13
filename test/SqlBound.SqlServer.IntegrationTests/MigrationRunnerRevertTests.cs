@@ -102,6 +102,49 @@ public sealed class MigrationRunnerRevertTests(SqlServerFixture fixture)
         Assert.True(await TableExistsAsync(connection, "mrr_slow"));
     }
 
+    [Fact]
+    public async Task Should_RevertPastTheConnectionsCommandTimeout_When_NoTimeoutIsGiven()
+    {
+        await using (var reset = await ResetAsync("mrr_slow"))
+        {
+        }
+
+        var builder = new SqlConnectionStringBuilder(fixture.GetConnectionString()) { CommandTimeout = 1 };
+        await using var connection = new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
+        var migration = new Migration(
+            20260712100000, "create_slow", "CREATE TABLE dbo.mrr_slow (id int);",
+            "WAITFOR DELAY '00:00:02'; DROP TABLE dbo.mrr_slow;", Checksum("s"));
+        await MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token);
+
+        var reverted = await MigrationRunner.RevertAsync(connection, _ledger, [migration], Token);
+
+        Assert.Equal(migration, reverted);
+    }
+
+    [Fact]
+    public async Task Should_RevertAMigrationOnce_When_TwoRevertsRaceForIt()
+    {
+        var migration = new Migration(
+            20260712100000, "create_race", "CREATE TABLE dbo.mrr_race (id int);",
+            "WAITFOR DELAY '00:00:01'; DROP TABLE dbo.mrr_race;", Checksum("r"));
+        await using (var setup = await ResetAsync("mrr_race"))
+        {
+            await MigrationRunner.RunAsync(setup, _ledger, [migration], _clock, Token);
+        }
+
+        await using var first = await fixture.OpenConnectionAsync();
+        await using var second = await fixture.OpenConnectionAsync();
+        // The delay keeps the first revert inside its down-script while the second plans its own.
+
+        var reverts = await Task.WhenAll(
+            MigrationRunner.RevertAsync(first, _ledger, [migration], Token),
+            MigrationRunner.RevertAsync(second, _ledger, [migration], Token));
+
+        Assert.Single(reverts, reverted => reverted is not null);
+        Assert.Empty(await _ledger.GetAppliedAsync(first, Token));
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static string Checksum(string seed) => seed.PadRight(64, '0');

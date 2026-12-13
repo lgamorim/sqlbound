@@ -51,7 +51,7 @@ public sealed class MySqlMigrationLedger : IMigrationLedger
         // 1 means granted; 0 means the year-long wait ran out, and NULL an error.
         return granted is not (null or DBNull) && Convert.ToInt64(granted, System.Globalization.CultureInfo.InvariantCulture) == 1
             ? new UserLock(mySqlConnection, lockName)
-            : throw new MigrationLockException($"Could not take the migration lock: GET_LOCK returned {granted ?? "NULL"}.");
+            : throw new MigrationLockException($"Could not take the migration lock: GET_LOCK returned {(granted is null or DBNull ? "NULL" : granted)}.");
     }
 
     /// <inheritdoc />

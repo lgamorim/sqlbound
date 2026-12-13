@@ -67,20 +67,24 @@ public sealed class MigrationDirectoryTests : IDisposable
     }
 
     [Theory]
-    [InlineData("--sqlbound:no-transaction")]
-    [InlineData("-- SQLBOUND:no-transaction")]
-    [InlineData("-- sqlbound: no-transaction")]
-    [InlineData("-- sqlbound :no-transaction")]
-    [InlineData("-- sqlbound:notransaction")]
-    [InlineData("-- sqlbound:no-transactions")]
-    public void Should_Throw_When_AScriptStartsWithAnUnknownSqlboundDirective(string firstLine)
+    [InlineData("--sqlbound:no-transaction", "down")]
+    [InlineData("-- SQLBOUND:no-transaction", "down")]
+    [InlineData("-- sqlbound: no-transaction", "down")]
+    [InlineData("-- sqlbound :no-transaction", "down")]
+    [InlineData("-- sqlbound:notransaction", "down")]
+    [InlineData("-- sqlbound:no-transactions", "down")]
+    [InlineData("--sqlbound:no-transaction", "up")]
+    [InlineData("-- sqlbound:notransaction", "up")]
+    public void Should_Throw_When_AScriptStartsWithAnUnknownSqlboundDirective(string firstLine, string direction)
     {
-        Write("20260712143000_create_items.up.sql", "CREATE TABLE items (id int);");
-        Write("20260712143000_create_items.down.sql", $"{firstLine}\nDROP TABLE items;");
+        var upFirstLine = direction == "up" ? $"{firstLine}\n" : "";
+        var downFirstLine = direction == "down" ? $"{firstLine}\n" : "";
+        Write("20260712143000_create_items.up.sql", $"{upFirstLine}CREATE TABLE items (id int);");
+        Write("20260712143000_create_items.down.sql", $"{downFirstLine}DROP TABLE items;");
 
         var exception = Assert.Throws<MigrationFormatException>(() => MigrationDirectory.Load(_directory));
 
-        Assert.Contains("20260712143000_create_items.down.sql", exception.Message);
+        Assert.Contains($"20260712143000_create_items.{direction}.sql", exception.Message);
         Assert.Contains("-- sqlbound:no-transaction", exception.Message);
     }
 

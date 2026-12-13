@@ -153,6 +153,34 @@ public sealed class MigrationRunnerTests(SqlServerFixture fixture)
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
             () => MigrationRunner.RunAsync(connection, _ledger, [], _clock, tooLong, Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => MigrationRunner.RevertAsync(connection, _ledger, [], tooLong, Token));
+    }
+
+    [Fact]
+    public async Task Should_AcceptTheCommandTimeout_When_ItIsExactlyAsManySecondsAsAnIntHolds()
+    {
+        await using var connection = await ResetAsync();
+        var longest = TimeSpan.FromSeconds(int.MaxValue);
+
+        var applied = await MigrationRunner.RunAsync(connection, _ledger, [], _clock, longest, Token);
+        var reverted = await MigrationRunner.RevertAsync(connection, _ledger, [], longest, Token);
+
+        Assert.Empty(applied);
+        Assert.Null(reverted);
+    }
+
+    [Fact]
+    public async Task Should_RoundTheCommandTimeoutUp_When_ItIsLessThanASecond()
+    {
+        await using var connection = await ResetAsync();
+        // Truncated, half a second would be 0 seconds, which means no limit, and the script would finish.
+        var migration = Migration(20260712100000, "slow", "WAITFOR DELAY '00:00:03';", "slow");
+
+        var exception = await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, TimeSpan.FromMilliseconds(500), Token));
+
+        Assert.Equal(-2, Assert.IsType<SqlException>(exception.InnerException).Number); // Timeout.
     }
 
     [Fact]

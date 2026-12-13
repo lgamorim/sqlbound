@@ -98,9 +98,11 @@ dotnet sqlbound migrate run
 - Scripts run with **no command timeout**, so a long `CREATE INDEX` is never cut off.
   `--command-timeout <seconds>` fails a migration whose script runs longer; it is rolled back as
   any other failure. **SQLite** is the exception: its driver's timeout bounds only how long a
-  command waits for another connection's lock, never how long it runs. So a SQLite script keeps
-  the connection's own timeout (`Default Timeout`, 30 seconds unless set), and there
-  `--command-timeout` sets only that wait.
+  command waits for another connection's lock, never how long it runs. A SQLite migration that runs
+  in a transaction, as most do, waits for that lock when its transaction begins, for the
+  connection's `Default Timeout` (30 seconds unless the connection string sets it). There
+  `--command-timeout` changes nothing: it sets only the wait of a script that
+  [opts out](#running-outside-a-transaction) of its transaction.
 - Runs **take turns**: `run` and `revert` hold a database-wide lock for their whole duration
   (`sp_getapplock` on SQL Server, `pg_advisory_lock` on PostgreSQL, `GET_LOCK` on MySQL), so a
   second concurrent run waits, then reads the ledger and applies only what is still pending. The

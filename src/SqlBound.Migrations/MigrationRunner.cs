@@ -50,6 +50,7 @@ public static class MigrationRunner
     /// <returns>The migrations applied by this run, in order; empty when already up to date.</returns>
     /// <exception cref="MigrationInconsistencyException">The directory disagrees with the applied history.</exception>
     /// <exception cref="MigrationExecutionException">A migration's up-script failed to execute.</exception>
+    /// <exception cref="MigrationLockException">The migration lock cannot be taken.</exception>
     public static Task<IReadOnlyList<AppliedMigration>> RunAsync(
         DbConnection connection,
         IMigrationLedger ledger,
@@ -69,13 +70,16 @@ public static class MigrationRunner
     /// <param name="commandTimeout">
     /// How long each script may run, rounded up to whole seconds; positive and at most
     /// <see cref="int.MaxValue"/> seconds. Where <see cref="IMigrationLedger.CommandTimeoutLimitsExecution"/>
-    /// is <see langword="false"/>, as on SQLite, it bounds only how long a script waits for locks.
+    /// is <see langword="false"/>, as on SQLite, it bounds only how long a script outside a
+    /// transaction waits for locks: a script in a transaction waits for the connection's own
+    /// timeout when its transaction begins.
     /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The migrations applied by this run, in order; empty when already up to date.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="commandTimeout"/> is not positive or is too long.</exception>
     /// <exception cref="MigrationInconsistencyException">The directory disagrees with the applied history.</exception>
     /// <exception cref="MigrationExecutionException">A migration's up-script failed to execute or timed out.</exception>
+    /// <exception cref="MigrationLockException">The migration lock cannot be taken.</exception>
     public static Task<IReadOnlyList<AppliedMigration>> RunAsync(
         DbConnection connection,
         IMigrationLedger ledger,
@@ -131,6 +135,7 @@ public static class MigrationRunner
     /// <returns>The reverted migration, or <see langword="null"/> when nothing was applied.</returns>
     /// <exception cref="MigrationInconsistencyException">The migration to revert is missing, irreversible, or was edited since it was applied.</exception>
     /// <exception cref="MigrationExecutionException">The down-script failed to execute.</exception>
+    /// <exception cref="MigrationLockException">The migration lock cannot be taken.</exception>
     public static Task<Migration?> RevertAsync(
         DbConnection connection,
         IMigrationLedger ledger,
@@ -148,13 +153,16 @@ public static class MigrationRunner
     /// <param name="commandTimeout">
     /// How long the down-script may run, rounded up to whole seconds; positive and at most
     /// <see cref="int.MaxValue"/> seconds. Where <see cref="IMigrationLedger.CommandTimeoutLimitsExecution"/>
-    /// is <see langword="false"/>, as on SQLite, it bounds only how long the script waits for locks.
+    /// is <see langword="false"/>, as on SQLite, it bounds only how long a down-script outside a
+    /// transaction waits for locks: one in a transaction waits for the connection's own timeout
+    /// when its transaction begins.
     /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The reverted migration, or <see langword="null"/> when nothing was applied.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="commandTimeout"/> is not positive or is too long.</exception>
     /// <exception cref="MigrationInconsistencyException">The migration to revert is missing, irreversible, or was edited since it was applied.</exception>
     /// <exception cref="MigrationExecutionException">The down-script failed to execute or timed out.</exception>
+    /// <exception cref="MigrationLockException">The migration lock cannot be taken.</exception>
     public static Task<Migration?> RevertAsync(
         DbConnection connection,
         IMigrationLedger ledger,
@@ -200,11 +208,11 @@ public static class MigrationRunner
 
         // MigrationReverter.Plan guarantees a reversible target, so DownScript is non-null here.
         var downScript = target.DownScript!;
-        DbTransaction? transaction = ledger.SupportsTransactionalDdl && !MigrationScript.OptsOutOfTransaction(downScript)
-            ? await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
-            : null;
+        DbTransaction? transaction = null;
         try
         {
+            // Inside the try: on SQLite, beginning the transaction is what waits for the write lock.
+            transaction = await BeginTransactionAsync(connection, ledger, downScript, cancellationToken).ConfigureAwait(false);
             await ExecuteScriptAsync(
                 connection, transaction, downScript, commandTimeoutSeconds, cancellationToken).ConfigureAwait(false);
             await ledger.RemoveAsync(connection, transaction, target.Version, WriteToken(transaction, cancellationToken))
@@ -258,11 +266,12 @@ public static class MigrationRunner
         int? commandTimeoutSeconds,
         CancellationToken cancellationToken)
     {
-        DbTransaction? transaction = ledger.SupportsTransactionalDdl && !MigrationScript.OptsOutOfTransaction(migration.UpScript)
-            ? await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
-            : null;
+        DbTransaction? transaction = null;
         try
         {
+            // Inside the try: on SQLite, beginning the transaction is what waits for the write lock.
+            transaction = await BeginTransactionAsync(connection, ledger, migration.UpScript, cancellationToken)
+                .ConfigureAwait(false);
             var stopwatch = Stopwatch.StartNew();
             await ExecuteScriptAsync(
                 connection, transaction, migration.UpScript, commandTimeoutSeconds, cancellationToken).ConfigureAwait(false);
@@ -297,6 +306,12 @@ public static class MigrationRunner
             }
         }
     }
+
+    private static async Task<DbTransaction?> BeginTransactionAsync(
+        DbConnection connection, IMigrationLedger ledger, string script, CancellationToken cancellationToken) =>
+        ledger.SupportsTransactionalDdl && !MigrationScript.OptsOutOfTransaction(script)
+            ? await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
+            : null;
 
     // Best effort: a release fails only when the session is gone, which releases the lock anyway, and
     // its failure must neither replace the error that ended the run nor fail a run that committed.

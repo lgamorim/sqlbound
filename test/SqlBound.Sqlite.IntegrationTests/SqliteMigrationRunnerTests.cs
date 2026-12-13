@@ -152,6 +152,47 @@ public sealed class SqliteMigrationRunnerTests : IDisposable
         Assert.Single(applied);
     }
 
+    [Fact]
+    public async Task Should_FailTheMigration_When_ItsTransactionCannotTakeTheWriteLock()
+    {
+        await using (var setup = await OpenAsync())
+        {
+            await new SqliteMigrationLedger().EnsureCreatedAsync(setup, Token);
+        }
+
+        // Opened before the lock holder, as in the tests above.
+        var builder = new SqliteConnectionStringBuilder { DataSource = _path, DefaultTimeout = 1 };
+        await using var connection = new SqliteConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var holder = await OpenAsync();
+        await using var writeLock = holder.BeginTransaction(); // Takes SQLite's write lock.
+        var migration = new Migration(20260712100000, "blocked", "CREATE TABLE blocked (id int);", null, Checksum("b"));
+
+        await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => Task.Run(
+                    () => MigrationRunner.RunAsync(connection, new SqliteMigrationLedger(), [migration], TimeProvider.System, Token),
+                    Token)
+                .WaitAsync(TimeSpan.FromSeconds(15), Token));
+    }
+
+    [Fact]
+    public async Task Should_FailTheRevert_When_ItsTransactionCannotTakeTheWriteLock()
+    {
+        var builder = new SqliteConnectionStringBuilder { DataSource = _path, DefaultTimeout = 1 };
+        await using var connection = new SqliteConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
+        var migration = new Migration(
+            20260712100000, "blocked", "CREATE TABLE blocked (id int);", "DROP TABLE blocked;", Checksum("b"));
+        await MigrationRunner.RunAsync(connection, new SqliteMigrationLedger(), [migration], TimeProvider.System, Token);
+        await using var holder = await OpenAsync();
+        await using var writeLock = holder.BeginTransaction(); // Takes SQLite's write lock.
+
+        await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => Task.Run(
+                    () => MigrationRunner.RevertAsync(connection, new SqliteMigrationLedger(), [migration], Token), Token)
+                .WaitAsync(TimeSpan.FromSeconds(15), Token));
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<SqliteConnection> OpenAsync()

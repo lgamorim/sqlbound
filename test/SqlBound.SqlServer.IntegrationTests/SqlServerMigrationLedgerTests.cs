@@ -174,6 +174,35 @@ public sealed class SqlServerMigrationLedgerTests(SqlServerFixture fixture)
         Assert.False(acquiredWhileHeld);
     }
 
+    [Fact]
+    public async Task Should_StopWaitingForTheLock_When_TheWaitIsCancelled()
+    {
+        // The waiting connection is opened first, so it is disposed last, after the lock is released:
+        // a wait that ignored cancellation then ends, and the test fails instead of hanging.
+        await using var second = await fixture.OpenConnectionAsync();
+        await using var first = await fixture.OpenConnectionAsync();
+        var ledger = new SqlServerMigrationLedger();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var held = await ledger.AcquireLockAsync(first, Token);
+        try
+        {
+            cancellation.CancelAfter(TimeSpan.FromMilliseconds(500));
+
+            // SqlClient reports a cancelled command as a SqlException, "Operation cancelled by user".
+            await Assert.ThrowsAsync<SqlException>(
+                () => ledger.AcquireLockAsync(second, cancellation.Token).WaitAsync(TimeSpan.FromSeconds(10), Token));
+        }
+        finally
+        {
+            // Released explicitly: a pooled connection keeps its session, and the lock, when disposed.
+            await held.DisposeAsync();
+        }
+
+        // The cancelled wait does not take the lock later: once released, a third connection gets it.
+        await using var third = await fixture.OpenConnectionAsync();
+        await using var acquired = await ledger.AcquireLockAsync(third, Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<SqlConnection> ResetAsync()
