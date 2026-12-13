@@ -188,6 +188,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     of pruning them.
   - The analyzer recognises the snapshot folder in any letter case, so a
     `.SqlBound` folder on Windows no longer turns verification off.
+- The README shipped in every package no longer lists a `verify` command for
+  the `sqlbound` tool. The tool has none: `sqlbound prepare --check` is what
+  verifies the committed snapshots.
+- The XML docs of `IQueryDescriber` and the four provider describers no
+  longer say the describe round-trip may run in an opt-in MSBuild task. No
+  such task ships: the round-trip runs only in `sqlbound prepare`.
 
 ### Security
 

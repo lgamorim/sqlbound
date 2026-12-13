@@ -7,8 +7,9 @@ database reports for that SQL. This is the metadata the offline `.sqlbound/` sna
 serialize and the analyzer (M8) compares against each `[SqlQuery]`/`[SqlExecute]` method's
 declared signature.
 
-Per ADR 0001, this round-trip runs only in the CLI `prepare` command or the opt-in MSBuild task —
-never in the Roslyn analyzer and never at application runtime.
+Per ADR 0001, this round-trip runs only in the CLI `prepare` command — never in the Roslyn
+analyzer and never at application runtime. (ADR 0001 also allowed an opt-in MSBuild task; ADR 0004
+defers it.)
 
 ## SQL Server (`SqlBound.SqlServer`)
 
