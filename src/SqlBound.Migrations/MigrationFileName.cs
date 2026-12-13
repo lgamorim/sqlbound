@@ -3,8 +3,8 @@ namespace SqlBound.Migrations;
 /// <summary>
 /// A parsed migration file name of the form <c>{version}_{name}.up.sql</c> or
 /// <c>{version}_{name}.down.sql</c>, where <c>version</c> is an all-digit timestamp and
-/// <c>name</c> is the migration's slug: 1 to <see cref="MaxNameLength"/> characters of
-/// <c>[A-Za-z0-9_]</c>, as ADR 0006 specifies, so it fits every ledger's name column.
+/// <c>name</c> is the migration's slug: characters of <c>[A-Za-z0-9_]</c>, as ADR 0006 specifies,
+/// and 1 to <see cref="MaxNameLength"/> of them, so it fits every ledger's name column.
 /// </summary>
 internal readonly record struct MigrationFileName(long Version, string Name, MigrationDirection Direction)
 {
@@ -13,6 +13,11 @@ internal readonly record struct MigrationFileName(long Version, string Name, Mig
 
     /// <summary>The longest name the ledgers' name columns hold.</summary>
     public const int MaxNameLength = 200;
+
+    /// <summary>Whether <paramref name="name"/> is 1 to <see cref="MaxNameLength"/> characters of <c>[A-Za-z0-9_]</c>.</summary>
+    public static bool IsValidName(string name) =>
+        name.Length is > 0 and <= MaxNameLength
+        && name.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
 
     /// <summary>
     /// Whether a file name claims to be a migration (ends in <c>.up.sql</c>/<c>.down.sql</c>),
@@ -57,7 +62,7 @@ internal readonly record struct MigrationFileName(long Version, string Name, Mig
         }
 
         var name = stem[(separator + 1)..];
-        if (name.Length > MaxNameLength || !name.All(character => char.IsAsciiLetterOrDigit(character) || character == '_'))
+        if (!IsValidName(name))
         {
             return false;
         }

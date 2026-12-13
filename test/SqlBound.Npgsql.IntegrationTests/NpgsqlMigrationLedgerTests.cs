@@ -83,6 +83,9 @@ public sealed class NpgsqlMigrationLedgerTests(PostgresFixture fixture)
         var ledger = new NpgsqlMigrationLedger();
         await ledger.EnsureCreatedAsync(connection, Token);
         var local = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Local);
+        Assert.SkipWhen(
+            TimeZoneInfo.Local.GetUtcOffset(local) == TimeSpan.Zero,
+            "The local zone is UTC on this date, so a local time converts to itself.");
         await ledger.RecordAppliedAsync(
             connection, null, new AppliedMigration(20260712143000, "first", "aaa", local, 7), Token);
 

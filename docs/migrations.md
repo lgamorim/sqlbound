@@ -37,8 +37,11 @@ up/down pair whose names disagree, or a rollback with no matching forward script
 ## The ledger
 
 Applied migrations are recorded in a table named `_sqlbound_migrations`, which `migrate run` creates
-on first use. `migrate status` and `migrate revert` only read it: with no table they report every
-migration pending, or nothing to revert, and create nothing, so they work with a read-only login.
+on first use. `migrate status` never creates it: with no table it reports every migration pending,
+so it works with a login that can only read. `migrate revert` with no table reports nothing to
+revert and creates nothing; with a migration to revert it runs the down script and deletes the
+ledger row, which needs the permissions those take. A login that cannot read the ledger table is an
+error, not an empty ledger.
 
 | Column           | Meaning                                      |
 | ---------------- | -------------------------------------------- |
@@ -122,7 +125,8 @@ dotnet sqlbound migrate revert
 
 ### `migrate status`
 
-Reports each migration's state without changing anything, not even creating the ledger table:
+Reports each migration's state without changing anything, not even creating the ledger table (on
+SQLite, a database file that does not exist is still created empty):
 
 ```bash
 dotnet sqlbound migrate status

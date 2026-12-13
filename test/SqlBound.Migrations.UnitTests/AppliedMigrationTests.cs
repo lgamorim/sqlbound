@@ -28,6 +28,9 @@ public sealed class AppliedMigrationTests
     public void Should_ConvertTheTimeToUtc_When_ItIsLocal()
     {
         var local = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Local);
+        Assert.SkipWhen(
+            TimeZoneInfo.Local.GetUtcOffset(local) == TimeSpan.Zero,
+            "The local zone is UTC on this date, so a local time converts to itself.");
 
         var migration = new AppliedMigration(20260712143000, "first", "aaa", local, 7);
 
@@ -40,6 +43,9 @@ public sealed class AppliedMigrationTests
     {
         var migration = new AppliedMigration(20260712143000, "first", "aaa", DateTime.UnixEpoch, 7);
         var local = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Local);
+        Assert.SkipWhen(
+            TimeZoneInfo.Local.GetUtcOffset(local) == TimeSpan.Zero,
+            "The local zone is UTC on this date, so a local time converts to itself.");
 
         var changed = migration with { AppliedOnUtc = local };
 

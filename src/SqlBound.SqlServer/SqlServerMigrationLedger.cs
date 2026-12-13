@@ -13,6 +13,7 @@ namespace SqlBound.SqlServer;
 public sealed class SqlServerMigrationLedger : IMigrationLedger
 {
     private const string TableName = "_sqlbound_migrations";
+    private const int InvalidObjectName = 208;
 
     /// <inheritdoc />
     public bool SupportsTransactionalDdl => true;
@@ -39,15 +40,23 @@ public sealed class SqlServerMigrationLedger : IMigrationLedger
         DbConnection connection, CancellationToken cancellationToken)
     {
         await using var command = AsSqlConnection(connection).CreateCommand();
-        // With no ledger table the batch returns no result set, so the loop below reads nothing.
         command.CommandText =
-            $"""
-            IF OBJECT_ID(N'dbo.{TableName}', N'U') IS NOT NULL
-            SELECT version, name, checksum, applied_on_utc, execution_ms FROM dbo.{TableName} ORDER BY version;
-            """;
+            $"SELECT version, name, checksum, applied_on_utc, execution_ms FROM dbo.{TableName} ORDER BY version;";
+
+        DbDataReader reader;
+        try
+        {
+            reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (SqlException exception) when (exception.Number == InvalidObjectName)
+        {
+            // Only "invalid object name" means no ledger. OBJECT_ID would also be NULL for a login
+            // without permission on the table, which must fail rather than report nothing applied.
+            return [];
+        }
 
         var applied = new List<AppliedMigration>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using var _ = reader.ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             applied.Add(new AppliedMigration(

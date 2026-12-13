@@ -115,6 +115,9 @@ public sealed class SqlServerMigrationLedgerTests(SqlServerFixture fixture)
         var ledger = new SqlServerMigrationLedger();
         await ledger.EnsureCreatedAsync(connection, Token);
         var local = new DateTime(2026, 7, 12, 14, 30, 0, DateTimeKind.Local);
+        Assert.SkipWhen(
+            TimeZoneInfo.Local.GetUtcOffset(local) == TimeSpan.Zero,
+            "The local zone is UTC on this date, so a local time converts to itself.");
         await ledger.RecordAppliedAsync(
             connection, null, new AppliedMigration(20260712143000, "first", "aaa", local, 7), Token);
 
@@ -122,6 +125,37 @@ public sealed class SqlServerMigrationLedgerTests(SqlServerFixture fixture)
 
         Assert.Equal(local.ToUniversalTime(), read.AppliedOnUtc);
         Assert.Equal(DateTimeKind.Utc, read.AppliedOnUtc.Kind);
+    }
+
+    [Fact]
+    public async Task Should_Throw_When_TheLoginCannotReadTheLedger()
+    {
+        await using var connection = await ResetAsync();
+        var ledger = new SqlServerMigrationLedger();
+        await ledger.EnsureCreatedAsync(connection, Token);
+        await ledger.RecordAppliedAsync(
+            connection, null, new AppliedMigration(20260712143000, "first", SampleChecksum, DateTime.UnixEpoch, 7), Token);
+        await using (var command = connection.CreateCommand())
+        {
+            // A login with no user in the database connects as guest, which has no permission on the ledger.
+            command.CommandText =
+                """
+                IF SUSER_ID(N'sqlbound_no_ledger') IS NULL
+                CREATE LOGIN sqlbound_no_ledger WITH PASSWORD = N'NoLedger!2026', CHECK_POLICY = OFF;
+                """;
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        var builder = new SqlConnectionStringBuilder(fixture.GetConnectionString())
+        {
+            UserID = "sqlbound_no_ledger",
+            Password = "NoLedger!2026",
+            InitialCatalog = connection.Database,
+        };
+        await using var restricted = new SqlConnection(builder.ConnectionString);
+        await restricted.OpenAsync(Token);
+
+        await Assert.ThrowsAsync<SqlException>(() => ledger.GetAppliedAsync(restricted, Token));
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
