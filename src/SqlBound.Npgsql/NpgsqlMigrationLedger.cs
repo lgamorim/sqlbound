@@ -14,8 +14,24 @@ public sealed class NpgsqlMigrationLedger : IMigrationLedger
 {
     private const string TableName = "_sqlbound_migrations";
 
+    // "sqlbound" read as a big-endian 64-bit integer; advisory lock keys are scoped to the database.
+    private const long LockKey = 8318549156762578532;
+
     /// <inheritdoc />
     public bool SupportsTransactionalDdl => true;
+
+    /// <inheritdoc />
+    /// <remarks>A session-level <c>pg_advisory_lock</c>, scoped to the current database.</remarks>
+    public async Task<IAsyncDisposable> AcquireLockAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        var npgsqlConnection = AsNpgsqlConnection(connection);
+        await using var command = npgsqlConnection.CreateCommand();
+        command.CommandText = "SELECT pg_advisory_lock(@key);";
+        command.CommandTimeout = 0; // Wait as long as the holder needs; the token cancels.
+        command.Parameters.AddWithValue("@key", LockKey);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return new AdvisoryLock(npgsqlConnection);
+    }
 
     /// <inheritdoc />
     public async Task EnsureCreatedAsync(DbConnection connection, CancellationToken cancellationToken)
@@ -99,6 +115,17 @@ public sealed class NpgsqlMigrationLedger : IMigrationLedger
         return Convert.ToBoolean(
             await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
             System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private sealed class AdvisoryLock(NpgsqlConnection connection) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT pg_advisory_unlock(@key);";
+            command.Parameters.AddWithValue("@key", LockKey);
+            await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
     }
 
     private static NpgsqlConnection AsNpgsqlConnection(DbConnection connection) =>

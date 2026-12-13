@@ -43,6 +43,21 @@ public sealed class SqliteMigrationRunnerTests : IDisposable
         Assert.Empty(await ledger.GetAppliedAsync(connection, Token));
     }
 
+    [Theory]
+    [InlineData("-- sqlbound:no-transaction\nVACUUM;")]
+    [InlineData("-- sqlbound:no-transaction\r\nVACUUM;")]
+    [InlineData("  -- sqlbound:no-transaction  \nVACUUM;")]
+    public async Task Should_RunTheScriptOutsideATransaction_When_ItOptsOut(string script)
+    {
+        await using var connection = await OpenAsync();
+        var migration = new Migration(20260712100000, "vacuum", script, null, "vacuum".PadRight(64, '0'));
+
+        var applied = await MigrationRunner.RunAsync(
+            connection, new SqliteMigrationLedger(), [migration], TimeProvider.System, Token);
+
+        Assert.Single(applied);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<SqliteConnection> OpenAsync()

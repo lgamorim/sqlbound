@@ -14,8 +14,8 @@ namespace SqlBound.Cli;
 /// <summary>
 /// Resolves the per-provider services the connected commands need: the ADO.NET connection, the
 /// migration ledger, and the database administrator. Connection creation covers every provider (the
-/// drivers ship in the CLI); the ledger and administrator are wired provider by provider as M15
-/// lands them, with a clear error for any not yet supported.
+/// drivers ship in the CLI), and so do the ledger and administrator, with a clear error for a
+/// provider they do not know.
 /// </summary>
 internal static class ProviderServices
 {

@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `migrate run --command-timeout <seconds>` and `migrate revert
+  --command-timeout <seconds>`, and `MigrationRunner.RunAsync` and
+  `RevertAsync` overloads taking a `TimeSpan commandTimeout`, fail a
+  migration whose script runs longer than that.
+- A script whose first line is `-- sqlbound:no-transaction` runs outside a
+  transaction, for statements that refuse one: PostgreSQL's `CREATE INDEX
+  CONCURRENTLY`, SQLite's `VACUUM`, SQL Server's `ALTER DATABASE`. If it
+  fails partway, the statements that ran stay and no ledger row is written,
+  as on MySQL. ADR 0006 records the header.
+- `IMigrationLedger.AcquireLockAsync` takes a database-wide migration lock
+  (`sp_getapplock`, `pg_advisory_lock`, `GET_LOCK`; none on SQLite), and
+  `MigrationRunner.RunAsync` and `RevertAsync` hold it for their whole run.
+  A custom `IMigrationLedger` must implement it.
 - `Migration.MaxNameLength` (`200`), the longest migration name, which
   `migrate add` and the migration loader share.
 - `SqlParameters.NullBinary` is a NULL that `SqlSession` binds as unbounded
@@ -21,6 +34,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Migration scripts run with no command timeout by default, instead of the
+  provider's (30 seconds on SQL Server), so a long migration is no longer
+  cut off and rolled back on every run. A connection string's `Command
+  Timeout` no longer applies to them; use `--command-timeout`.
+- `migrate revert` refuses to revert a migration whose up-script was edited
+  since it was applied, as `migrate run` refuses to continue past one: its
+  down-script may not undo what ran. The down-script itself can still be
+  edited.
 - `SqlSession.FetchScalarAsync<T>` converts a scalar of another type by fixed
   rules, the same on every provider, in every culture and in every time
   zone, instead of `Convert.ChangeType`:
@@ -114,6 +135,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Two concurrent `migrate run`s no longer apply the same migration twice:
+  the second waits for the first, then applies only what is still pending.
+  Before, on SQL Server, PostgreSQL and MySQL, both planned the same
+  migrations, and one failed partway or, for a migration that can run twice,
+  applied it twice.
+- A migration whose error ends the session (a terminated PostgreSQL backend,
+  a severity-20 SQL Server error) is reported as `MigrationExecutionException`
+  with that error; the failed rollback that followed replaced it with an
+  `ObjectDisposedException` on PostgreSQL.
+- The XML docs of `MigrationRunner`, `IMigrationLedger` and
+  `MigrationExecutionException`, and `docs/migrations.md`, no longer say
+  every migration is rolled back on failure, which is false on MySQL. The
+  docs also say that a MySQL `database drop` waits while another connection
+  has an open transaction on the database.
 - `migrate status` and `migrate revert` (`MigrationRunner.StatusAsync` and
   `RevertAsync`) no longer create the `_sqlbound_migrations` table, so
   `status` works with a login that can only read. The four ledgers'

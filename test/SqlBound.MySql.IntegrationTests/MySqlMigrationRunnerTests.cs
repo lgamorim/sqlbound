@@ -34,6 +34,28 @@ public sealed class MySqlMigrationRunnerTests(MySqlFixture fixture)
         Assert.Empty(await ledger.GetAppliedAsync(connection, Token));
     }
 
+    [Fact]
+    public async Task Should_ApplyAMigrationOnce_When_TwoRunsRaceForIt()
+    {
+        await using (await ResetAsync("my_race"))
+        {
+        }
+
+        await using var first = await fixture.OpenConnectionAsync();
+        await using var second = await fixture.OpenConnectionAsync();
+        var ledger = new MySqlMigrationLedger();
+        // The delay keeps the first run inside its migration while the second plans its own.
+        var migration = new Migration(
+            20260712100000, "race", "DO SLEEP(1); CREATE TABLE my_race (id int);", null, "race".PadRight(64, '0'));
+
+        var runs = await Task.WhenAll(
+            MigrationRunner.RunAsync(first, ledger, [migration], TimeProvider.System, Token),
+            MigrationRunner.RunAsync(second, ledger, [migration], TimeProvider.System, Token));
+
+        Assert.Equal(1, runs.Sum(applied => applied.Count));
+        Assert.Single(await ledger.GetAppliedAsync(first, Token));
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<MySqlConnection> ResetAsync(string table)

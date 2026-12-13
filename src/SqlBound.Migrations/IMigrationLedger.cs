@@ -5,8 +5,9 @@ namespace SqlBound.Migrations;
 /// <summary>
 /// The per-provider migration history table (<c>_sqlbound_migrations</c>): the durable record of
 /// which migrations have been applied. Implementations own only the SQL — they never open or close
-/// the connection. The write methods take the ambient transaction so the ledger row commits
-/// atomically with the migration's own script; the read methods run outside any transaction.
+/// the connection. The write methods take the migration's transaction, when it runs in one, so the
+/// ledger row commits atomically with the migration's own script; the read methods run outside any
+/// transaction.
 /// </summary>
 public interface IMigrationLedger
 {
@@ -17,6 +18,18 @@ public interface IMigrationLedger
     /// rolled back. <see langword="true"/> for SQL Server, PostgreSQL, and SQLite.
     /// </summary>
     bool SupportsTransactionalDdl { get; }
+
+    /// <summary>
+    /// Takes the database's migration lock, waiting while another connection holds it, so
+    /// concurrent runs and reverts take turns instead of applying a migration twice. The session
+    /// holds the lock: disposing the result releases it, and so does closing the connection, so a
+    /// run that crashes does not leave the database locked. The wait has no timeout; cancel the
+    /// token to stop waiting.
+    /// </summary>
+    /// <param name="connection">An open connection to the target database.</param>
+    /// <param name="cancellationToken">A token to cancel the wait.</param>
+    /// <returns>The held lock; dispose it to release the lock.</returns>
+    Task<IAsyncDisposable> AcquireLockAsync(DbConnection connection, CancellationToken cancellationToken);
 
     /// <summary>Creates the ledger table if it does not already exist. Idempotent.</summary>
     /// <param name="connection">An open connection to the target database.</param>

@@ -1,11 +1,12 @@
 using System.CommandLine;
+using System.Globalization;
 using SqlBound.Migrations;
 
 namespace SqlBound.Cli;
 
 /// <summary>
 /// Builds the <c>migrate</c> command tree: <c>add</c> scaffolds a migration, <c>run</c> applies the
-/// pending ones. <c>revert</c> and <c>status</c> are added alongside <c>run</c> as M14 proceeds.
+/// pending ones, <c>revert</c> rolls back the latest, and <c>status</c> reports each one's state.
 /// </summary>
 internal static class MigrateCommand
 {
@@ -68,19 +69,23 @@ internal static class MigrateCommand
     {
         var migrationsOption = MigrationsOption();
         var connectionOption = ConnectionOption();
+        var commandTimeoutOption = CommandTimeoutOption();
 
         var runCommand = new Command("run", "Apply all pending migrations, each in its own transaction.")
         {
             migrationsOption,
             connectionOption,
+            commandTimeoutOption,
         };
         runCommand.SetAction((parseResult, cancellationToken) => MigrationCli.ExecuteAsync(
             parseResult.GetValue(connectionOption),
             ResolveDirectory(parseResult.GetValue(migrationsOption)),
             async (connection, ledger, migrations) =>
             {
-                var applied = await MigrationRunner
-                    .RunAsync(connection, ledger, migrations, TimeProvider.System, cancellationToken)
+                var applied = await (parseResult.GetValue(commandTimeoutOption) is { } seconds
+                        ? MigrationRunner.RunAsync(
+                            connection, ledger, migrations, TimeProvider.System, TimeSpan.FromSeconds(seconds), cancellationToken)
+                        : MigrationRunner.RunAsync(connection, ledger, migrations, TimeProvider.System, cancellationToken))
                     .ConfigureAwait(false);
                 if (applied.Count == 0)
                 {
@@ -105,19 +110,22 @@ internal static class MigrateCommand
     {
         var migrationsOption = MigrationsOption();
         var connectionOption = ConnectionOption();
+        var commandTimeoutOption = CommandTimeoutOption();
 
         var revertCommand = new Command("revert", "Revert the most recently applied migration.")
         {
             migrationsOption,
             connectionOption,
+            commandTimeoutOption,
         };
         revertCommand.SetAction((parseResult, cancellationToken) => MigrationCli.ExecuteAsync(
             parseResult.GetValue(connectionOption),
             ResolveDirectory(parseResult.GetValue(migrationsOption)),
             async (connection, ledger, migrations) =>
             {
-                var reverted = await MigrationRunner
-                    .RevertAsync(connection, ledger, migrations, cancellationToken)
+                var reverted = await (parseResult.GetValue(commandTimeoutOption) is { } seconds
+                        ? MigrationRunner.RevertAsync(connection, ledger, migrations, TimeSpan.FromSeconds(seconds), cancellationToken)
+                        : MigrationRunner.RevertAsync(connection, ledger, migrations, cancellationToken))
                     .ConfigureAwait(false);
                 Console.Out.WriteLine(reverted is null
                     ? "nothing to revert."
@@ -178,6 +186,26 @@ internal static class MigrateCommand
             Description =
                 $"Connection string or provider URL (default: the {DatabaseUrl.EnvironmentVariable} environment variable).",
         };
+
+    private static Option<int?> CommandTimeoutOption()
+    {
+        var option = new Option<int?>("--command-timeout")
+        {
+            Description = "Seconds each migration script may run before it fails (default: no limit).",
+        };
+        option.Validators.Add(result =>
+        {
+            // Read from the token: a value that is not a number already has the parser's own error,
+            // and asking the result for it would throw.
+            if (result.Tokens is [var token]
+                && int.TryParse(token.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
+                && seconds <= 0)
+            {
+                result.AddError("--command-timeout must be a positive number of seconds.");
+            }
+        });
+        return option;
+    }
 
     private static string ResolveDirectory(string? migrationsDirectory) =>
         string.IsNullOrWhiteSpace(migrationsDirectory)

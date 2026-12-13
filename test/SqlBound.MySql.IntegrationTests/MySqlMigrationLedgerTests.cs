@@ -174,6 +174,35 @@ public sealed class MySqlMigrationLedgerTests(MySqlFixture fixture)
         Assert.Equal(appliedOnUtc, Assert.Single(await ledger.GetAppliedAsync(connection, Token)).AppliedOnUtc);
     }
 
+    [Fact]
+    public async Task Should_WaitForTheLock_When_AnotherConnectionHoldsIt()
+    {
+        await using var first = await fixture.OpenConnectionAsync();
+        await using var second = await fixture.OpenConnectionAsync();
+        var ledger = new MySqlMigrationLedger();
+        var held = await ledger.AcquireLockAsync(first, Token);
+
+        var waiting = ledger.AcquireLockAsync(second, Token);
+        var acquiredWhileHeld = await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromMilliseconds(500), Token)) == waiting;
+        await held.DisposeAsync();
+        await using var acquired = await waiting.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.False(acquiredWhileHeld);
+    }
+
+    [Fact]
+    public async Task Should_FailToLock_When_TheConnectionHasNoDatabase()
+    {
+        var builder = new MySqlConnectionStringBuilder(fixture.GetConnectionString()) { Database = "" };
+        await using var connection = new MySqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new MySqlMigrationLedger().AcquireLockAsync(connection, Token));
+
+        Assert.Contains("database", exception.Message);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<MySqlConnection> ResetAsync()

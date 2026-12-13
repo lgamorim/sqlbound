@@ -123,6 +123,22 @@ public sealed class NpgsqlMigrationLedgerTests(PostgresFixture fixture)
         }
     }
 
+    [Fact]
+    public async Task Should_WaitForTheLock_When_AnotherConnectionHoldsIt()
+    {
+        await using var first = await fixture.OpenConnectionAsync();
+        await using var second = await fixture.OpenConnectionAsync();
+        var ledger = new NpgsqlMigrationLedger();
+        var held = await ledger.AcquireLockAsync(first, Token);
+
+        var waiting = ledger.AcquireLockAsync(second, Token);
+        var acquiredWhileHeld = await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromMilliseconds(500), Token)) == waiting;
+        await held.DisposeAsync();
+        await using var acquired = await waiting.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.False(acquiredWhileHeld);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql)

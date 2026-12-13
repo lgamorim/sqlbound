@@ -14,8 +14,30 @@ public sealed class MySqlMigrationLedger : IMigrationLedger
 {
     private const string TableName = "_sqlbound_migrations";
 
+    // GET_LOCK names are server-wide and at most 64 characters, so the name carries a hash of the
+    // current database: 20 + 40 characters.
+    private const string LockName = "CONCAT('_sqlbound_migrations.', SHA1(DATABASE()))";
+
     /// <inheritdoc />
     public bool SupportsTransactionalDdl => false;
+
+    /// <inheritdoc />
+    /// <remarks>A <c>GET_LOCK</c> user lock, named for the current database.</remarks>
+    public async Task<IAsyncDisposable> AcquireLockAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        var mySqlConnection = AsMySqlConnection(connection);
+        await using var command = mySqlConnection.CreateCommand();
+        // With no database selected the name would be NULL, which GET_LOCK rejects with an unclear error.
+        command.CommandText = $"SELECT IF(DATABASE() IS NULL, NULL, GET_LOCK({LockName}, -1));";
+        command.CommandTimeout = 0; // Wait as long as the holder needs; the token cancels.
+        var granted = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+
+        // 1 means granted; NULL means no database is selected, or an error.
+        return granted is not (null or DBNull) && Convert.ToInt64(granted, System.Globalization.CultureInfo.InvariantCulture) == 1
+            ? new UserLock(mySqlConnection)
+            : throw new InvalidOperationException(
+                "Could not take the migration lock: GET_LOCK failed. Does the connection select a database?");
+    }
 
     /// <inheritdoc />
     public async Task EnsureCreatedAsync(DbConnection connection, CancellationToken cancellationToken)
@@ -101,6 +123,16 @@ public sealed class MySqlMigrationLedger : IMigrationLedger
         command.CommandText = $"DELETE FROM {TableName} WHERE version = @version;";
         command.Parameters.AddWithValue("@version", version);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed class UserLock(MySqlConnection connection) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"DO RELEASE_LOCK({LockName});";
+            await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
     }
 
     private static MySqlConnection AsMySqlConnection(DbConnection connection) =>
