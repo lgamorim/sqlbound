@@ -69,7 +69,8 @@ public sealed class SqlSession
     /// <c>[-][d.]hh:mm[:ss[.fffffff]]</c>. Date text converts only in the ISO 8601 forms providers
     /// write: <c>yyyy-MM-dd</c> to <see cref="DateOnly"/>; that date, optionally followed by a
     /// space or <c>T</c>, a time, a fraction, and <c>Z</c> or an offset (<c>+01:00</c>,
-    /// <c>+0100</c> or <c>+01</c>, directly or after a space), to <see cref="DateTime"/>
+    /// <c>+0100</c> or <c>+01</c>; <c>+01:00</c> or <c>+0100</c> may also follow a space), to
+    /// <see cref="DateTime"/>
     /// (as UTC when it has an offset) and, when it has an offset, to <see cref="DateTimeOffset"/>.
     /// Sixteen bytes convert to <see cref="Guid"/>, a midnight
     /// <see cref="DateTime"/> to <see cref="DateOnly"/>, a <see cref="TimeSpan"/> within a day to

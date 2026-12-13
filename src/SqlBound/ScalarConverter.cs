@@ -25,7 +25,8 @@ internal static class ScalarConverter
     // Date text in the ISO 8601 forms providers write: a full date, then optionally a time after a
     // space or "T", a fraction, and "Z" or an offset. Each names its year, so none takes one from
     // the clock, as "Dec 11" would under DateTime.Parse. An offset may be hour-only, as Postgres
-    // writes timestamptz text ("+01"), or follow a space, as SQL Server writes datetimeoffset text.
+    // writes timestamptz text ("+01"), and "+01:00" or "+0100" may follow a space, as SQL Server
+    // writes datetimeoffset text.
     private const string IsoDate = "yyyy-MM-dd";
 
     private static readonly string[] IsoDateTimes = BuildIsoDateTimes();
@@ -120,8 +121,10 @@ internal static class ScalarConverter
         {
             foreach (var time in new[] { "HH:mm", "HH:mm:ss", "HH:mm:ss.FFFFFFF" })
             {
-                // K takes Z, +01:00 and +0100; zz takes the hour-only +01.
-                foreach (var offset in new[] { string.Empty, "K", "zz", " K" })
+                // K takes Z, +01:00 and +0100; zz takes the hour-only +01. After a space, only zzz,
+                // which takes +01:00 and +0100: K there would also match no offset, and so accept a
+                // lone trailing space.
+                foreach (var offset in new[] { string.Empty, "K", "zz", " zzz" })
                 {
                     formats.Add($"{IsoDate}{separator}{time}{offset}");
                 }

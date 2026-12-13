@@ -27,6 +27,16 @@ public sealed class DateTimeTextTests(SqlServerFixture fixture)
     }
 
     [Fact]
+    public async Task Should_Throw_When_DateTimeTextIsPaddedByACharColumn()
+    {
+        await using var connection = await fixture.OpenConnectionAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new SqlSession(connection).FetchScalarAsync<DateTime>(
+            "SELECT CAST(CAST('2026-12-11 13:45:00' AS datetime2(0)) AS char(20))",
+            cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task Should_Throw_When_DatetimeTextIsInTheDefaultNonIsoStyle()
     {
         await using var connection = await fixture.OpenConnectionAsync();
