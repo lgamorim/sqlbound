@@ -8,7 +8,10 @@ namespace SqlBound.Migrations;
 /// <param name="Name">The migration's name slug: 1 to <see cref="MaxNameLength"/> characters of
 /// <c>[A-Za-z0-9_]</c>, which every provider's ledger can store.</param>
 /// <param name="UpScript">The forward script that <c>migrate run</c> applies.</param>
-/// <param name="DownScript">The rollback script, or <see langword="null"/> when the migration is irreversible.</param>
+/// <param name="DownScript">
+/// The rollback script, or <see langword="null"/> when the migration has none. A script holding only
+/// comments and whitespace, as <c>migrate add</c> writes it, leaves the migration irreversible.
+/// </param>
 /// <param name="Checksum">The SHA-256 checksum of the up-script, as stored in the ledger.</param>
 public sealed record Migration(long Version, string Name, string UpScript, string? DownScript, string Checksum)
 {
@@ -31,8 +34,11 @@ public sealed record Migration(long Version, string Name, string UpScript, strin
         init => _name = ValidName(value);
     }
 
-    /// <summary>Whether the migration ships a rollback script and can therefore be reverted.</summary>
-    public bool IsReversible => DownScript is not null;
+    /// <summary>
+    /// Whether the migration ships a rollback script with SQL in it, beyond comments and whitespace,
+    /// and can therefore be reverted.
+    /// </summary>
+    public bool IsReversible => DownScript is not null && MigrationScript.HasSql(DownScript);
 
     private static string ValidName(string name)
     {

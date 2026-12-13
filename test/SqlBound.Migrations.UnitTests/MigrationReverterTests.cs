@@ -37,6 +37,18 @@ public sealed class MigrationReverterTests
     }
 
     [Fact]
+    public void Should_ThrowInconsistency_When_TheTargetsDownScriptHasNoSql()
+    {
+        var placeholder = Migration(1) with { DownScript = "-- Migration: 1_m1 (down)\n-- Write the SQL that reverses this migration below.\n" };
+
+        var exception = Assert.Throws<MigrationInconsistencyException>(
+            () => MigrationReverter.Plan([placeholder], [Applied(1)]));
+
+        Assert.Contains("1_m1", exception.Message);
+        Assert.Contains("down script has no SQL", exception.Message);
+    }
+
+    [Fact]
     public void Should_ThrowInconsistency_When_TargetUpScriptWasEditedSinceItWasApplied()
     {
         var exception = Assert.Throws<MigrationInconsistencyException>(
@@ -55,7 +67,7 @@ public sealed class MigrationReverterTests
     }
 
     private static Migration Migration(long version, string checksum = "checksum") =>
-        new(version, $"m{version}", $"-- up {version}", $"-- down {version}", checksum);
+        new(version, $"m{version}", $"CREATE TABLE m{version} (id int);", $"DROP TABLE m{version};", checksum);
 
     private static AppliedMigration Applied(long version, string checksum = "checksum") =>
         new(version, $"m{version}", checksum, new DateTime(2026, 7, 12, 0, 0, 0), 1);

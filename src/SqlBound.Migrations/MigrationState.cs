@@ -14,4 +14,10 @@ public enum MigrationState
 
     /// <summary>Recorded as applied in the ledger, but no longer present on disk.</summary>
     Missing,
+
+    /// <summary>
+    /// Present on disk and not yet applied, but older than a migration that is: <c>migrate run</c>
+    /// refuses to apply it, since it would run after migrations written later.
+    /// </summary>
+    OutOfOrder,
 }

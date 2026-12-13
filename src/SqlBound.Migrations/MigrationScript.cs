@@ -41,6 +41,41 @@ internal static class MigrationScript
         }
     }
 
+    /// <summary>
+    /// Whether the script holds anything but whitespace, <c>--</c> line comments and <c>/* */</c>
+    /// block comments: the down file <c>migrate add</c> writes holds only a comment until it is filled
+    /// in, and running it would revert nothing. A MySQL executable comment (<c>/*! … */</c>) counts as
+    /// SQL.
+    /// </summary>
+    internal static bool HasSql(string script)
+    {
+        var index = 0;
+        while (index < script.Length)
+        {
+            if (char.IsWhiteSpace(script[index]))
+            {
+                index++;
+            }
+            else if (string.CompareOrdinal(script, index, "--", 0, 2) == 0)
+            {
+                var end = script.IndexOf('\n', index);
+                index = end < 0 ? script.Length : end + 1;
+            }
+            else if (string.CompareOrdinal(script, index, "/*", 0, 2) == 0
+                && string.CompareOrdinal(script, index, "/*!", 0, 3) != 0)
+            {
+                var end = script.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                index = end < 0 ? script.Length : end + 2;
+            }
+            else
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static string FirstLine(string script)
     {
         var end = script.IndexOf('\n', StringComparison.Ordinal);

@@ -2,7 +2,8 @@ namespace SqlBound.Migrations;
 
 /// <summary>
 /// Selects the migration <c>migrate revert</c> would roll back: the most recently applied one. The
-/// selection fails if that migration's files are gone, it ships no down script, or its up-script was
+/// selection fails if that migration's files are gone, it ships no down script or one with only
+/// comments, or its up-script was
 /// edited since it was applied (its down-script may then not undo what ran), so the caller never runs
 /// a rollback it cannot honor. The down-script itself is not checksummed, so a rollback can be fixed.
 /// </summary>
@@ -40,8 +41,10 @@ internal static class MigrationReverter
 
         if (!migration.IsReversible)
         {
-            throw new MigrationInconsistencyException(
-                $"cannot revert {migration.Version}_{migration.Name}: it is irreversible (no down script).");
+            throw new MigrationInconsistencyException(migration.DownScript is null
+                ? $"cannot revert {migration.Version}_{migration.Name}: it is irreversible (no down script)."
+                : $"cannot revert {migration.Version}_{migration.Name}: its down script has no SQL, only comments; "
+                    + "write the SQL that reverses it, or delete the down file to mark it irreversible.");
         }
 
         return migration;

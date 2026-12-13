@@ -21,9 +21,39 @@ public sealed class MigrationCliTests : IDisposable
         var exitCode = await MigrationCli.ExecuteAsync(
             $"sqlite://{database}",
             _directory,
+            createDatabase: true,
             (_, _, _) => throw new MigrationLockException("Could not take the migration lock."),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(1, exitCode);
+    }
+
+    [Fact]
+    public async Task Should_FailWithoutCreatingTheDatabase_When_StatusTargetsAMissingSqliteFile()
+    {
+        var database = Path.Combine(_directory, "missing.db");
+
+        var exitCode = await MigrateCommand.Build()
+            .Parse(["status", "--connection", $"sqlite://{database}", "--migrations", _directory])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, exitCode);
+        Assert.False(File.Exists(database));
+    }
+
+    [Fact]
+    public async Task Should_ReportStatus_When_StatusTargetsAnExistingSqliteFile()
+    {
+        var database = Path.Combine(_directory, "app.db");
+        await using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+        }
+
+        var exitCode = await MigrateCommand.Build()
+            .Parse(["status", "--connection", $"sqlite://{database}", "--migrations", _directory])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exitCode);
     }
 }

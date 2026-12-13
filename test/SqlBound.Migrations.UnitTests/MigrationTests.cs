@@ -41,5 +41,35 @@ public sealed class MigrationTests
         Assert.Throws<ArgumentException>(() => migration with { Name = "create items" });
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("  \r\n\t")]
+    [InlineData("-- Migration: 20260712143000_m (down)\n-- Write the SQL that reverses this migration below.\n")]
+    [InlineData("-- no newline at the end")]
+    [InlineData("/* a block */")]
+    [InlineData("-- a line\n/* a block\n over lines */\n")]
+    [InlineData("/* never closed")]
+    public void Should_BeIrreversible_When_TheDownScriptHasNoSql(string downScript)
+    {
+        var migration = Create("m") with { DownScript = downScript };
+
+        Assert.False(migration.IsReversible);
+    }
+
+    [Theory]
+    [InlineData("DROP TABLE items;")]
+    [InlineData("-- drop it\nDROP TABLE items;")]
+    [InlineData("/* drop it */ DROP TABLE items;")]
+    [InlineData("-- sqlbound:no-transaction\nVACUUM;")]
+    [InlineData("/*!40101 SET NAMES utf8 */")]
+    [InlineData("-")]
+    [InlineData("/")]
+    public void Should_BeReversible_When_TheDownScriptHasSql(string downScript)
+    {
+        var migration = Create("m") with { DownScript = downScript };
+
+        Assert.True(migration.IsReversible);
+    }
+
     private static Migration Create(string name) => new(20260712143000, name, "SELECT 1;", null, "aaa");
 }

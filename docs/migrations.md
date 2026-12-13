@@ -19,22 +19,26 @@ migrations/
   20260712143000_create_items.down.sql   -- rollback script (optional)
 ```
 
-- **Version** — the leading `yyyyMMddHHmmss` UTC timestamp. Timestamps sort chronologically and,
-  unlike sequential numbers, do not collide when two branches each add a migration.
+- **Version** — the leading `yyyyMMddHHmmss` UTC timestamp: exactly 14 digits. Timestamps sort
+  chronologically and, unlike sequential numbers, do not collide when two branches each add a
+  migration.
 - **Name** — a `snake_case` slug describing the change: 1 to 200 characters of `[A-Za-z0-9_]`,
   which every provider's ledger can store.
 - **Direction** — `.up.sql` is applied going forward; `.down.sql` reverses it.
 
 The down script is optional *per migration*. A migration with only an up file is **irreversible**:
 `migrate revert` will refuse to roll back past it rather than silently doing nothing. Author
-one-way changes (data backfills, drops) this way with `migrate add --irreversible`.
+one-way changes (data backfills, drops) this way with `migrate add --irreversible`. A down file
+that holds only comments and whitespace, as `migrate add` writes it, counts as no down script
+until SQL is written into it.
 
 Each file is ordinary SQL — no in-file section markers — so you can run one directly in any
 client. The one directive SqlBound reads is an optional first line, `-- sqlbound:no-transaction`
 (see [Running outside a transaction](#running-outside-a-transaction)), which is itself a comment.
 The directory is validated as a set when it is loaded: a malformed file
-name (including a name over 200 characters or with any other character), a duplicated version, an
-up/down pair whose names disagree, or a rollback with no matching forward script is rejected.
+name (including a version that is not 14 digits, and a name over 200 characters or with any other
+character), a duplicated version, an up/down pair whose names disagree, or a rollback with no
+matching forward script is rejected.
 
 ## The ledger
 
@@ -75,6 +79,9 @@ dotnet sqlbound migrate add "backfill emails" --irreversible
 
 - The name is slugged to `snake_case`; `"create items"` becomes `create_items`. A slug longer than
   200 characters is cut to 200.
+- The version is the current UTC second, unless a migration in the directory already has that
+  version or a later one: then it is the second after the newest. So two migrations added in the
+  same second get different versions, and a new migration always sorts after the existing ones.
 - `--migrations <dir>` sets the directory (default `./migrations`); it is created if missing.
 - `--irreversible` writes only the up script.
 
@@ -171,7 +178,8 @@ dotnet sqlbound migrate revert
 - The down-script and the ledger removal commit in one transaction, except on MySQL and for a
   down-script that [opts out](#running-outside-a-transaction): there a failure partway leaves the
   statements that ran, and the ledger row stays.
-- `revert` refuses if the target migration is **irreversible** (no down script), its files are
+- `revert` refuses if the target migration is **irreversible** (no down script, or one with only
+  comments), its files are
   **missing**, or its up-script was **edited** since it was applied (its down-script may then not
   undo what ran; the down-script itself can be edited freely); it is a no-op ("nothing to
   revert") when the ledger is empty.
@@ -180,8 +188,9 @@ dotnet sqlbound migrate revert
 
 ### `migrate status`
 
-Reports each migration's state without changing anything, not even creating the ledger table (on
-SQLite, a database file that does not exist is still created empty):
+Reports each migration's state without changing anything, not even creating the ledger table. On
+SQLite it does not create a database file that does not exist: it fails to connect, as on the
+other providers.
 
 ```bash
 dotnet sqlbound migrate status
@@ -189,7 +198,8 @@ dotnet sqlbound migrate status
 # 20260712150000_backfill_emails  pending
 ```
 
-- States: **applied**, **pending**, **drifted** (up-script edited since it was applied), and
+- States: **applied**, **pending**, **out of order** (not applied, but older than a migration that
+  is, so `run` refuses to apply it), **drifted** (up-script edited since it was applied), and
   **missing** (in the ledger, but the file is gone).
 
 ### `database create` / `database drop`

@@ -7,8 +7,10 @@ namespace SqlBound.Cli;
 /// <summary>
 /// Creates the file pair for <c>migrate add</c>: a <c>{version}_{name}.up.sql</c> forward script
 /// and, unless the migration is irreversible, its <c>.down.sql</c> rollback. The version is the
-/// current UTC time as <c>yyyyMMddHHmmss</c> (see ADR 0006); <see cref="TimeProvider"/> supplies it
-/// so the scaffolding is deterministic under test.
+/// current UTC time as <c>yyyyMMddHHmmss</c> (see ADR 0006), or the second after the newest
+/// migration in the directory when that one is as new or newer, so two migrations added in one
+/// second never share a version and a new migration always sorts last. <see cref="TimeProvider"/>
+/// supplies the time so the scaffolding is deterministic under test.
 /// </summary>
 internal static class MigrationScaffolder
 {
@@ -22,11 +24,16 @@ internal static class MigrationScaffolder
                 $"'{name}' has no letters or digits to form a migration name.", nameof(name));
         }
 
-        var version = long.Parse(
-            timeProvider.GetUtcNow().UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture),
-            CultureInfo.InvariantCulture);
-
         Directory.CreateDirectory(migrationsDirectory);
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var second = new DateTime(now.Ticks - (now.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc);
+        if (NewestVersionTime(migrationsDirectory) is { } newest && newest >= second)
+        {
+            second = newest.AddSeconds(1);
+        }
+
+        var version = long.Parse(second.ToString(VersionFormat, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
 
         var created = new List<string>(2);
         created.Add(WriteScript(migrationsDirectory, version, slug, "up", "the forward SQL for this migration"));
@@ -37,6 +44,27 @@ internal static class MigrationScaffolder
 
         return created;
     }
+
+    private const string VersionFormat = "yyyyMMddHHmmss";
+
+    // The newest version in the directory read as a time. Only file names are read, so a directory
+    // that does not load still gets a fresh version; a version that is not a valid time is skipped.
+    private static DateTime? NewestVersionTime(string migrationsDirectory) =>
+        Directory.EnumerateFiles(migrationsDirectory)
+            .Select(Path.GetFileName)
+            .Select(fileName => fileName is not null
+                && (fileName.EndsWith(".up.sql", StringComparison.OrdinalIgnoreCase)
+                    || fileName.EndsWith(".down.sql", StringComparison.OrdinalIgnoreCase))
+                && fileName.IndexOf('_', StringComparison.Ordinal) == VersionFormat.Length
+                && DateTime.TryParseExact(
+                    fileName[..VersionFormat.Length],
+                    VersionFormat,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                    out var time)
+                    ? time
+                    : (DateTime?)null)
+            .Max();
 
     internal static string Slugify(string name)
     {
@@ -71,8 +99,8 @@ internal static class MigrationScaffolder
         var path = Path.Combine(migrationsDirectory, $"{version}_{slug}.{direction}.sql");
         if (File.Exists(path))
         {
-            throw new InvalidOperationException(
-                $"'{path}' already exists; a migration for this second was just created — try again.");
+            // Unreachable while the version follows every file in the directory; kept as a guard.
+            throw new InvalidOperationException($"'{path}' already exists.");
         }
 
         File.WriteAllText(

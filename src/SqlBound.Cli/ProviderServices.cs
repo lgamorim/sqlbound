@@ -27,6 +27,31 @@ internal static class ProviderServices
         _ => new SqlConnection(target.ConnectionString),
     };
 
+    /// <summary>
+    /// Creates a connection that opens an existing database and never creates one: SQLite's default
+    /// mode creates a missing file, which a command that only reads must not do. Every other
+    /// provider already fails to connect to a database that does not exist.
+    /// </summary>
+    public static DbConnection CreateConnectionToExisting(DatabaseTarget target) => target.Provider switch
+    {
+        DatabaseProviders.Sqlite => new SqliteConnection(WithoutCreate(target.ConnectionString)),
+        DatabaseProviders.Postgres => new NpgsqlConnection(target.ConnectionString),
+        DatabaseProviders.MySql => new MySqlConnection(target.ConnectionString),
+        _ => new SqlConnection(target.ConnectionString),
+    };
+
+    // Only the default mode changes: an in-memory or read-only database is left as it was asked for.
+    private static string WithoutCreate(string connectionString)
+    {
+        var builder = new SqliteConnectionStringBuilder(connectionString);
+        if (builder.Mode == SqliteOpenMode.ReadWriteCreate)
+        {
+            builder.Mode = SqliteOpenMode.ReadWrite;
+        }
+
+        return builder.ConnectionString;
+    }
+
     public static IMigrationLedger Ledger(string provider) => provider switch
     {
         DatabaseProviders.SqlServer => new SqlServerMigrationLedger(),
