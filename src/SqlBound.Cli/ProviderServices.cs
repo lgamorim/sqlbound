@@ -40,11 +40,15 @@ internal static class ProviderServices
         _ => new SqlConnection(target.ConnectionString),
     };
 
-    // Only the default mode changes: an in-memory or read-only database is left as it was asked for.
+    // Only the default mode of a plain path changes. A file: URI is opened as written, as database
+    // drop does: SQLite refuses its own mode= when it is wider than the open flags, so a URI that
+    // asks to create stays able to. An in-memory or read-only database is left as it was asked for.
     private static string WithoutCreate(string connectionString)
     {
         var builder = new SqliteConnectionStringBuilder(connectionString);
-        if (builder.Mode == SqliteOpenMode.ReadWriteCreate)
+        if (builder.Mode == SqliteOpenMode.ReadWriteCreate
+            && !builder.DataSource.StartsWith("file:", StringComparison.Ordinal)
+            && builder.DataSource != ":memory:")
         {
             builder.Mode = SqliteOpenMode.ReadWrite;
         }

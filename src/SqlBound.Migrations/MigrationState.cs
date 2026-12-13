@@ -6,7 +6,7 @@ public enum MigrationState
     /// <summary>Present on disk and applied; the checksums agree.</summary>
     Applied,
 
-    /// <summary>Present on disk but not yet applied.</summary>
+    /// <summary>Present on disk, not yet applied, and newer than every applied migration.</summary>
     Pending,
 
     /// <summary>Applied, but the on-disk up-script no longer matches the applied checksum.</summary>

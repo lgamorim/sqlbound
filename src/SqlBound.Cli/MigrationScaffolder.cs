@@ -26,14 +26,7 @@ internal static class MigrationScaffolder
 
         Directory.CreateDirectory(migrationsDirectory);
 
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        var second = new DateTime(now.Ticks - (now.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc);
-        if (NewestVersionTime(migrationsDirectory) is { } newest && newest >= second)
-        {
-            second = newest.AddSeconds(1);
-        }
-
-        var version = long.Parse(second.ToString(VersionFormat, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+        var version = ChooseVersion(migrationsDirectory, timeProvider.GetUtcNow().UtcDateTime);
 
         var created = new List<string>(2);
         created.Add(WriteScript(migrationsDirectory, version, slug, "up", "the forward SQL for this migration"));
@@ -47,24 +40,50 @@ internal static class MigrationScaffolder
 
     private const string VersionFormat = "yyyyMMddHHmmss";
 
-    // The newest version in the directory read as a time. Only file names are read, so a directory
-    // that does not load still gets a fresh version; a version that is not a valid time is skipped.
-    private static DateTime? NewestVersionTime(string migrationsDirectory) =>
-        Directory.EnumerateFiles(migrationsDirectory)
+    // The current second, unless a migration in the directory has that version or a later one:
+    // then the second after the newest, so the new migration sorts last. Versions are compared as
+    // numbers, since loading accepts any 14 digits, valid time or not; only file names are read, so a
+    // directory that does not load still gets a fresh version.
+    private static long ChooseVersion(string migrationsDirectory, DateTime now)
+    {
+        var version = ToVersion(now);
+        var newest = Directory.EnumerateFiles(migrationsDirectory)
             .Select(Path.GetFileName)
-            .Select(fileName => fileName is not null
-                && (fileName.EndsWith(".up.sql", StringComparison.OrdinalIgnoreCase)
-                    || fileName.EndsWith(".down.sql", StringComparison.OrdinalIgnoreCase))
-                && fileName.IndexOf('_', StringComparison.Ordinal) == VersionFormat.Length
-                && DateTime.TryParseExact(
-                    fileName[..VersionFormat.Length],
-                    VersionFormat,
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
-                    out var time)
-                    ? time
-                    : (DateTime?)null)
-            .Max();
+            .Select(fileName => (FileName: fileName!, Version: VersionOf(fileName!)))
+            .Where(file => file.Version is not null)
+            .OrderByDescending(file => file.Version)
+            .FirstOrDefault(); // A default, with no version, when the directory holds none.
+        if (newest.Version is not { } newestVersion || newestVersion < version)
+        {
+            return version;
+        }
+
+        if (!DateTime.TryParseExact(
+                newestVersion.ToString(CultureInfo.InvariantCulture),
+                VersionFormat,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                out var newestTime)
+            || newestTime == DateTime.MaxValue.AddTicks(-(DateTime.MaxValue.Ticks % TimeSpan.TicksPerSecond)))
+        {
+            throw new InvalidOperationException(
+                $"cannot choose a version after '{newest.FileName}': its version is not a UTC timestamp "
+                + $"({VersionFormat}) that a later second can follow. Rename it to an earlier timestamp.");
+        }
+
+        return ToVersion(newestTime.AddSeconds(1));
+    }
+
+    private static long ToVersion(DateTime time) =>
+        long.Parse(time.ToString(VersionFormat, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+
+    private static long? VersionOf(string fileName) =>
+        (fileName.EndsWith(".up.sql", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".down.sql", StringComparison.OrdinalIgnoreCase))
+        && fileName.IndexOf('_', StringComparison.Ordinal) == VersionFormat.Length
+        && fileName[..VersionFormat.Length].All(char.IsAsciiDigit)
+            ? long.Parse(fileName[..VersionFormat.Length], CultureInfo.InvariantCulture)
+            : null;
 
     internal static string Slugify(string name)
     {
@@ -99,8 +118,9 @@ internal static class MigrationScaffolder
         var path = Path.Combine(migrationsDirectory, $"{version}_{slug}.{direction}.sql");
         if (File.Exists(path))
         {
-            // Unreachable while the version follows every file in the directory; kept as a guard.
-            throw new InvalidOperationException($"'{path}' already exists.");
+            // Only two migrate adds racing in one directory get here: the version follows every file
+            // the directory held when it was chosen.
+            throw new InvalidOperationException($"'{path}' already exists; try again.");
         }
 
         File.WriteAllText(

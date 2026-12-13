@@ -42,10 +42,12 @@ internal static class MigrationScript
     }
 
     /// <summary>
-    /// Whether the script holds anything but whitespace, <c>--</c> line comments and <c>/* */</c>
-    /// block comments: the down file <c>migrate add</c> writes holds only a comment until it is filled
-    /// in, and running it would revert nothing. A MySQL executable comment (<c>/*! … */</c>) counts as
-    /// SQL.
+    /// Whether the script holds anything but whitespace and comments: <c>--</c> and MySQL's <c>#</c>
+    /// line comments, ended by a line feed or a carriage return, and <c>/* */</c> block comments,
+    /// which nest as on SQL Server and PostgreSQL. The down file <c>migrate add</c> writes holds only a
+    /// comment until it is filled in, and running it would revert nothing. A MySQL or MariaDB
+    /// executable comment (<c>/*! … */</c>, <c>/*M! … */</c>) counts as SQL. No statement starts
+    /// with <c>#</c> on any provider, so reading it as a comment cannot hide one.
     /// </summary>
     internal static bool HasSql(string script)
     {
@@ -56,16 +58,14 @@ internal static class MigrationScript
             {
                 index++;
             }
-            else if (string.CompareOrdinal(script, index, "--", 0, 2) == 0)
+            else if (script[index] == '#' || StartsWith(script, index, "--"))
             {
-                var end = script.IndexOf('\n', index);
+                var end = script.IndexOfAny(['\n', '\r'], index);
                 index = end < 0 ? script.Length : end + 1;
             }
-            else if (string.CompareOrdinal(script, index, "/*", 0, 2) == 0
-                && string.CompareOrdinal(script, index, "/*!", 0, 3) != 0)
+            else if (StartsWith(script, index, "/*") && !StartsWith(script, index, "/*!") && !StartsWith(script, index, "/*M!"))
             {
-                var end = script.IndexOf("*/", index + 2, StringComparison.Ordinal);
-                index = end < 0 ? script.Length : end + 2;
+                index = EndOfBlockComment(script, index);
             }
             else
             {
@@ -75,6 +75,39 @@ internal static class MigrationScript
 
         return false;
     }
+
+    // The index after the block comment that opens at start, counting nested ones; the script's end
+    // when it is never closed.
+    private static int EndOfBlockComment(string script, int start)
+    {
+        var depth = 0;
+        var index = start;
+        while (index < script.Length)
+        {
+            if (StartsWith(script, index, "/*"))
+            {
+                depth++;
+                index += 2;
+            }
+            else if (StartsWith(script, index, "*/"))
+            {
+                index += 2;
+                if (--depth == 0)
+                {
+                    return index;
+                }
+            }
+            else
+            {
+                index++;
+            }
+        }
+
+        return script.Length;
+    }
+
+    private static bool StartsWith(string script, int index, string value) =>
+        string.CompareOrdinal(script, index, value, 0, value.Length) == 0;
 
     private static string FirstLine(string script)
     {

@@ -21,7 +21,7 @@ migrations/
 
 - **Version** — the leading `yyyyMMddHHmmss` UTC timestamp: exactly 14 digits. Timestamps sort
   chronologically and, unlike sequential numbers, do not collide when two branches each add a
-  migration.
+  migration, unless the directory holds one dated ahead of the clock (see [`migrate add`](#migrate-add)).
 - **Name** — a `snake_case` slug describing the change: 1 to 200 characters of `[A-Za-z0-9_]`,
   which every provider's ledger can store.
 - **Direction** — `.up.sql` is applied going forward; `.down.sql` reverses it.
@@ -82,6 +82,10 @@ dotnet sqlbound migrate add "backfill emails" --irreversible
 - The version is the current UTC second, unless a migration in the directory already has that
   version or a later one: then it is the second after the newest. So two migrations added in the
   same second get different versions, and a new migration always sorts after the existing ones.
+  A migration dated ahead of the clock (a hand-named file in local time, say) therefore pulls
+  every later `add` after it, and two branches made from such a directory both pick the same
+  version: the merged directory then fails to load, naming the version, until one file is renamed.
+  When no timestamp can follow the newest version, `add` fails and names that file.
 - `--migrations <dir>` sets the directory (default `./migrations`); it is created if missing.
 - `--irreversible` writes only the up script.
 
@@ -182,7 +186,8 @@ dotnet sqlbound migrate revert
   comments), its files are
   **missing**, or its up-script was **edited** since it was applied (its down-script may then not
   undo what ran; the down-script itself can be edited freely); it is a no-op ("nothing to
-  revert") when the ledger is empty.
+  revert") when the ledger is empty. On SQLite it does not create a database file that does not
+  exist: it fails to connect, as `status` does.
 - `--command-timeout <seconds>` and the lock work as for `run`.
 - Reverts one migration per invocation.
 
@@ -190,7 +195,7 @@ dotnet sqlbound migrate revert
 
 Reports each migration's state without changing anything, not even creating the ledger table. On
 SQLite it does not create a database file that does not exist: it fails to connect, as on the
-other providers.
+other providers. A `file:` URI is opened as written, so its own `mode=` decides.
 
 ```bash
 dotnet sqlbound migrate status

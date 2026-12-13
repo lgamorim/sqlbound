@@ -90,6 +90,22 @@ public sealed class MigrateAddTests : IDisposable
         Assert.Equal(Path.Combine(_directory, "20260712150000_create_items.up.sql"), Assert.Single(created));
     }
 
+    [Theory]
+    [InlineData("20261301000000_month_thirteen.up.sql")]
+    [InlineData("99999999999999_last.up.sql")]
+    [InlineData("99991231235959_last_second.up.sql")]
+    public void Should_Throw_When_NoTimestampFollowsTheNewestVersion(string newestFile)
+    {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(Path.Combine(_directory, newestFile), "SELECT 1;");
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => MigrationScaffolder.Create(_directory, "create items", reversible: false, FixedClock));
+
+        Assert.Contains(newestFile, exception.Message);
+        Assert.Single(Directory.EnumerateFiles(_directory));
+    }
+
     [Fact]
     public void Should_UseTheClock_When_EveryMigrationIsOlder()
     {

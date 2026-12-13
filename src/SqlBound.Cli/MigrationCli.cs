@@ -13,7 +13,7 @@ internal static class MigrationCli
 {
     /// <param name="connectionValue">The <c>--connection</c> value, or <see langword="null"/> for the environment variable.</param>
     /// <param name="migrationsDirectory">The migrations directory.</param>
-    /// <param name="createDatabase">Whether opening may create a missing SQLite file; <c>status</c>, which only reads, passes <see langword="false"/>.</param>
+    /// <param name="createDatabase">Whether opening may create a missing SQLite file. Only <c>run</c> passes <see langword="true"/>: on a database that does not exist, <c>status</c> and <c>revert</c> have nothing to report or undo.</param>
     /// <param name="action">The command's work, given the open connection, the ledger and the migrations.</param>
     /// <param name="cancellationToken">A token to cancel the command.</param>
     public static async Task<int> ExecuteAsync(

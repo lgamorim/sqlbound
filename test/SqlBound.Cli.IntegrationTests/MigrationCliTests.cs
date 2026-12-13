@@ -42,6 +42,37 @@ public sealed class MigrationCliTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_FailWithoutCreatingTheDatabase_When_RevertTargetsAMissingSqliteFile()
+    {
+        var database = Path.Combine(_directory, "missing.db");
+
+        var exitCode = await MigrateCommand.Build()
+            .Parse(["revert", "--connection", $"sqlite://{database}", "--migrations", _directory])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, exitCode);
+        Assert.False(File.Exists(database));
+    }
+
+    [Fact]
+    public async Task Should_ReportStatus_When_StatusTargetsAFileUriThatMayCreateTheDatabase()
+    {
+        var database = Path.Combine(_directory, "app.db");
+        await using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+        }
+
+        // A URI's own mode= is opened as written: forcing read-write under mode=rwc fails to open.
+        var uri = $"file:{database.Replace('\\', '/')}?mode=rwc";
+        var exitCode = await MigrateCommand.Build()
+            .Parse(["status", "--connection", $"sqlite://{uri}", "--migrations", _directory])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exitCode);
+    }
+
+    [Fact]
     public async Task Should_ReportStatus_When_StatusTargetsAnExistingSqliteFile()
     {
         var database = Path.Combine(_directory, "app.db");

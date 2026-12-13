@@ -139,9 +139,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   specifies. Loading the migrations directory rejects any other length,
   naming the rule: a leading zero, as in `020260712143000_x.down.sql`, used to
   pair that file silently with `20260712143000_x.up.sql`. A directory with a
-  shorter version, which `migrate add` never wrote, no longer loads, and its
-  file cannot simply be renamed, since the ledger matches applied migrations
-  by version.
+  shorter version, which `migrate add` never wrote, no longer loads: pad the
+  version with leading zeros to 14 digits (`1_init.up.sql` becomes
+  `00000000000001_init.up.sql`), which keeps the number the ledger matches
+  applied migrations by.
 - A down script holding only comments and whitespace, as `migrate add` writes
   it, makes the migration irreversible (`Migration.IsReversible` is `false`),
   so `migrate revert` refuses it, saying it has no SQL. Before, revert ran the
@@ -166,9 +167,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two `migrate add`s in the same second no longer give two migrations one
   version, after which the directory would not load. A new migration's
   version is the current second, or the second after the newest migration in
-  the directory when that one is as new or newer.
-- `migrate status` on SQLite no longer creates an empty database file when
-  the file does not exist; it fails to connect, as on the other providers.
+  the directory when that one is as new or newer. When no timestamp can follow
+  the newest version (`99991231235959`, or 14 digits that are not a time),
+  `migrate add` fails, naming that file.
+- `migrate status` and `migrate revert` on SQLite no longer create an empty
+  database file when the file does not exist; they fail to connect, as on the
+  other providers. A `file:` URI is opened as written, so its own `mode=`
+  decides.
 - Two concurrent `migrate run`s no longer apply the same migration twice:
   the second waits for the first, then applies only what is still pending.
   Before, on SQL Server, PostgreSQL and MySQL, both planned the same

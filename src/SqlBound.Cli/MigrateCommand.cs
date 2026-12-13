@@ -124,7 +124,7 @@ internal static class MigrateCommand
         revertCommand.SetAction((parseResult, cancellationToken) => MigrationCli.ExecuteAsync(
             parseResult.GetValue(connectionOption),
             ResolveDirectory(parseResult.GetValue(migrationsOption)),
-            createDatabase: true,
+            createDatabase: false,
             async (connection, ledger, migrations) =>
             {
                 var reverted = await (parseResult.GetValue(commandTimeoutOption) is { } seconds
