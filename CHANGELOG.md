@@ -37,9 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the clock nor the machine's time zone plays a part: `yyyy-MM-dd` to
     `DateOnly`; that date, optionally followed by a space or `T`, a time, a
     fraction, and `Z` or an offset, to `DateTime`, as UTC when it has an
-    offset, and, when it has an offset, to `DateTimeOffset`. Text such as
-    `Dec 11` or `12/11/2026`, which took a year or an order from the clock
-    or the culture, now throws.
+    offset, and, when it has an offset, to `DateTimeOffset`. An offset may be
+    `+01:00`, `+0100` or `+01`, directly or after a space, which covers
+    Postgres `timestamptz` text and SQL Server `datetimeoffset` text. Text
+    such as `Dec 11` or `12/11/2026`, which took a year or an order from the
+    clock or the culture, now throws, and so do SQL Server's default
+    `datetime` text (`Dec 11 2026  1:45PM`), leading or trailing spaces, a
+    lower-case `t` or `z`, one-digit months, days or hours, more than seven
+    fraction digits, and a date and time read as `DateOnly`.
   - 16 bytes convert to `Guid`, a midnight `DateTime` to `DateOnly`, a
     `TimeSpan` within a day to `TimeOnly`, and a UTC `DateTime` to
     `DateTimeOffset`.

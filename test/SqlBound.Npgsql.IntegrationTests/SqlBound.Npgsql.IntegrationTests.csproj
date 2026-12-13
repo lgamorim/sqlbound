@@ -5,6 +5,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\SqlBound\SqlBound.csproj" />
     <ProjectReference Include="..\..\src\SqlBound.Npgsql\SqlBound.Npgsql.csproj" />
   </ItemGroup>
 
