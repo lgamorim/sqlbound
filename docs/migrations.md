@@ -29,8 +29,10 @@ The down script is optional *per migration*. A migration with only an up file is
 `migrate revert` will refuse to roll back past it rather than silently doing nothing. Author
 one-way changes (data backfills, drops) this way with `migrate add --irreversible`.
 
-Each file is ordinary SQL — no magic comments, no in-file section markers — so you can run one
-directly in any client. The directory is validated as a set when it is loaded: a malformed file
+Each file is ordinary SQL — no in-file section markers — so you can run one directly in any
+client. The one directive SqlBound reads is an optional first line, `-- sqlbound:no-transaction`
+(see [Running outside a transaction](#running-outside-a-transaction)), which is itself a comment.
+The directory is validated as a set when it is loaded: a malformed file
 name (including a name over 200 characters or with any other character), a duplicated version, an
 up/down pair whose names disagree, or a rollback with no matching forward script is rejected.
 
@@ -89,12 +91,60 @@ dotnet sqlbound migrate run
 
 - On SQL Server, PostgreSQL, and SQLite, each migration's up-script and its ledger row commit in
   **one transaction**: if a script fails, that migration is rolled back and the run stops, while
-  every earlier migration stays applied. On **MySQL** there is no such rollback — see the matrix
-  below and [ADR 0007](adr/0007-mysql-migrations-not-transactional.md).
+  every earlier migration stays applied. On **MySQL**, and for a script that
+  [opts out](#running-outside-a-transaction), there is no such rollback: the statements that ran
+  before the failure stay, and no ledger row is written — see the matrix below and
+  [ADR 0007](adr/0007-mysql-migrations-not-transactional.md).
+- Scripts run with **no command timeout**, so a long `CREATE INDEX` is never cut off.
+  `--command-timeout <seconds>` fails a migration whose script runs longer; it is rolled back as
+  any other failure. **SQLite** is the exception: its driver's timeout bounds only how long a
+  command waits for another connection's lock, never how long it runs. A SQLite migration that runs
+  in a transaction, as most do, waits for that lock when its transaction begins, for the
+  connection's `Default Timeout` (30 seconds unless the connection string sets it). There
+  `--command-timeout` changes nothing: it sets only the wait of a script that
+  [opts out](#running-outside-a-transaction) of its transaction.
+- Runs **take turns**: `run` and `revert` hold a database-wide lock for their whole duration
+  (`sp_getapplock` on SQL Server, `pg_advisory_lock` on PostgreSQL, `GET_LOCK` on MySQL), so a
+  second concurrent run waits, then reads the ledger and applies only what is still pending. The
+  lock belongs to the session, so a run that crashes releases it. The wait is silent and has no
+  limit: a run that seems stuck before its first migration may be waiting for another one. The
+  lock needs a session of its own, so run migrations on a direct connection, not through a pooler
+  that hands each transaction a different server connection (PgBouncer in `transaction` mode).
+  SQLite has no such lock: each migration's transaction takes SQLite's write lock, so a concurrent
+  run fails and rolls back rather than applying a migration twice, but a script that opts out of
+  its transaction is not protected.
 - `run` refuses to proceed on two inconsistencies: an already-applied migration whose up-script has
   been **edited** (checksum drift), and a **pending migration ordered before** one already applied
   (a late-merged branch). Fix the directory rather than the database.
 - `--migrations <dir>` and `--connection` work as elsewhere.
+
+#### Running outside a transaction
+
+Some statements refuse to run inside a transaction: PostgreSQL's `CREATE INDEX CONCURRENTLY`,
+SQLite's `VACUUM`, SQL Server's `ALTER DATABASE`, and SQLite's `PRAGMA foreign_keys`, which a
+transaction silently ignores. A script whose **first line** is exactly this comment runs without
+one:
+
+```sql
+-- sqlbound:no-transaction
+CREATE INDEX CONCURRENTLY ix_items_name ON items (name);
+```
+
+The header applies to the file it heads, so an up-script and its down-script opt out separately.
+Such a script behaves as every MySQL migration does: if it fails partway, what it changed before
+the failure stays and no ledger row is written. Keep it to **one statement**, the one that needs
+it, and put the rest of the change in a migration of its own, because the providers handle several
+statements differently:
+
+- **PostgreSQL** runs a script of several statements as one implicit transaction, so two
+  `CREATE INDEX CONCURRENTLY` statements in one script still fail, as inside a transaction.
+- **SQL Server** carries on past most failing statements: the ones after it run too, unless the
+  script begins with `SET XACT_ABORT ON;`.
+
+Changing the header changes the up-script's checksum, like any other edit. A first line that looks
+like a misspelt directive, a comment naming `sqlbound` and a colon such as
+`--sqlbound:no-transaction` or `-- sqlbound: notransaction`, is rejected when the directory loads,
+rather than silently running the script in a transaction.
 
 > **Batch separators.** Each script runs as a single command; SQL Server's `GO` separator is **not**
 > supported, so a migration needing multiple batches (e.g. `CREATE PROCEDURE` followed by more SQL)
@@ -107,7 +157,7 @@ dotnet sqlbound migrate run
 | SQL Server | Yes | Connects to `master`; `QUOTENAME`-quoted; force-drops open connections with `SINGLE_USER` (restoring `MULTI_USER` if the `DROP` fails with an error, though a timeout or cancellation during the `DROP` can leave it `SINGLE_USER`; Azure SQL Database drops directly); names up to 123 characters for create, 128 for drop |
 | PostgreSQL | Yes | Connects to `postgres`; drops with `WITH (FORCE)`, so drop needs **PostgreSQL 13 or later**; names up to 63 bytes |
 | SQLite | Yes | The `Data Source` file *is* the database, resolved as the driver resolves it (`\|DataDirectory\|`, `file:` URIs): create materializes it, drop deletes it with its `-journal`/`-wal`/`-shm` files, but only when it is empty or starts with the SQLite header (so a damaged database can still be dropped, and any other file is refused); in-memory databases are refused |
-| MySQL | **No** — DDL auto-commits, so a failed migration is not rolled back ([ADR 0007](adr/0007-mysql-migrations-not-transactional.md)) | `CREATE`/`DROP DATABASE IF (NOT) EXISTS` from a no-default-database connection |
+| MySQL | **No** — DDL auto-commits, so a failed migration is not rolled back ([ADR 0007](adr/0007-mysql-migrations-not-transactional.md)) | `CREATE`/`DROP DATABASE IF (NOT) EXISTS` from a no-default-database connection; drop does not end other connections, so it waits while another connection has an open transaction on one of the database's tables |
 
 ### `migrate revert`
 
@@ -118,9 +168,14 @@ dotnet sqlbound migrate revert
 # reverted 20260712143000_create_items.
 ```
 
-- The down-script and the ledger removal commit in one transaction.
-- `revert` refuses if the target migration is **irreversible** (no down script) or its files are
-  **missing**; it is a no-op ("nothing to revert") when the ledger is empty.
+- The down-script and the ledger removal commit in one transaction, except on MySQL and for a
+  down-script that [opts out](#running-outside-a-transaction): there a failure partway leaves the
+  statements that ran, and the ledger row stays.
+- `revert` refuses if the target migration is **irreversible** (no down script), its files are
+  **missing**, or its up-script was **edited** since it was applied (its down-script may then not
+  undo what ran; the down-script itself can be edited freely); it is a no-op ("nothing to
+  revert") when the ledger is empty.
+- `--command-timeout <seconds>` and the lock work as for `run`.
 - Reverts one migration per invocation.
 
 ### `migrate status`

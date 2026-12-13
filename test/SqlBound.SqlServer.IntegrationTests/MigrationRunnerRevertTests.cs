@@ -4,7 +4,7 @@ using SqlBound.Migrations;
 namespace SqlBound.SqlServer.IntegrationTests;
 
 /// <summary>
-/// Exercises <see cref="MigrationRunner.RevertAsync"/> end to end against the shared container.
+/// Exercises <c>MigrationRunner.RevertAsync</c> end to end against the shared container.
 /// Each test drops the ledger and its tables first so the sequential methods start clean.
 /// </summary>
 [Collection("SqlServerMigrations")]
@@ -62,6 +62,87 @@ public sealed class MigrationRunnerRevertTests(SqlServerFixture fixture)
 
         Assert.Null(await MigrationRunner.RevertAsync(connection, _ledger, [migration], Token));
         Assert.False(await TableExistsAsync(connection, "_sqlbound_migrations"));
+    }
+
+    [Fact]
+    public async Task Should_ReportTheScriptError_When_TheRevertErrorClosesTheConnection()
+    {
+        var migration = new Migration(
+            20260712100000, "create_fatal", "CREATE TABLE dbo.mrr_fatal (id int);",
+            "DROP TABLE dbo.mrr_fatal; RAISERROR('fatal', 20, 1) WITH LOG;", Checksum("x"));
+        await using (var setup = await ResetAsync("mrr_fatal"))
+        {
+            await MigrationRunner.RunAsync(setup, _ledger, [migration], _clock, Token);
+        }
+
+        await using var connection = await fixture.OpenConnectionAsync();
+        // Severity 20 ends the session, so the client's rollback finds no connection to roll back on.
+        var exception = await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RevertAsync(connection, _ledger, [migration], Token));
+
+        Assert.IsType<SqlException>(exception.InnerException);
+        await using var check = await fixture.OpenConnectionAsync();
+        Assert.True(await TableExistsAsync(check, "mrr_fatal"));
+        Assert.Single(await _ledger.GetAppliedAsync(check, Token));
+    }
+
+    [Fact]
+    public async Task Should_FailTheRevert_When_ItRunsPastTheGivenCommandTimeout()
+    {
+        await using var connection = await ResetAsync("mrr_slow");
+        var migration = new Migration(
+            20260712100000, "create_slow", "CREATE TABLE dbo.mrr_slow (id int);",
+            "WAITFOR DELAY '00:00:03'; DROP TABLE dbo.mrr_slow;", Checksum("s"));
+        await MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token);
+
+        var exception = await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RevertAsync(connection, _ledger, [migration], TimeSpan.FromSeconds(1), Token));
+
+        Assert.Equal(-2, Assert.IsType<SqlException>(exception.InnerException).Number); // Timeout.
+        Assert.True(await TableExistsAsync(connection, "mrr_slow"));
+    }
+
+    [Fact]
+    public async Task Should_RevertPastTheConnectionsCommandTimeout_When_NoTimeoutIsGiven()
+    {
+        await using (var reset = await ResetAsync("mrr_slow"))
+        {
+        }
+
+        var builder = new SqlConnectionStringBuilder(fixture.GetConnectionString()) { CommandTimeout = 1 };
+        await using var connection = new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
+        var migration = new Migration(
+            20260712100000, "create_slow", "CREATE TABLE dbo.mrr_slow (id int);",
+            "WAITFOR DELAY '00:00:02'; DROP TABLE dbo.mrr_slow;", Checksum("s"));
+        await MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token);
+
+        var reverted = await MigrationRunner.RevertAsync(connection, _ledger, [migration], Token);
+
+        Assert.Equal(migration, reverted);
+    }
+
+    [Fact]
+    public async Task Should_RevertAMigrationOnce_When_TwoRevertsRaceForIt()
+    {
+        var migration = new Migration(
+            20260712100000, "create_race", "CREATE TABLE dbo.mrr_race (id int);",
+            "WAITFOR DELAY '00:00:01'; DROP TABLE dbo.mrr_race;", Checksum("r"));
+        await using (var setup = await ResetAsync("mrr_race"))
+        {
+            await MigrationRunner.RunAsync(setup, _ledger, [migration], _clock, Token);
+        }
+
+        await using var first = await fixture.OpenConnectionAsync();
+        await using var second = await fixture.OpenConnectionAsync();
+        // The delay keeps the first revert inside its down-script while the second plans its own.
+
+        var reverts = await Task.WhenAll(
+            MigrationRunner.RevertAsync(first, _ledger, [migration], Token),
+            MigrationRunner.RevertAsync(second, _ledger, [migration], Token));
+
+        Assert.Single(reverts, reverted => reverted is not null);
+        Assert.Empty(await _ledger.GetAppliedAsync(first, Token));
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;

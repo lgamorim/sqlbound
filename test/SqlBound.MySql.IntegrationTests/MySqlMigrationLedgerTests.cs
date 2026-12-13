@@ -174,6 +174,63 @@ public sealed class MySqlMigrationLedgerTests(MySqlFixture fixture)
         Assert.Equal(appliedOnUtc, Assert.Single(await ledger.GetAppliedAsync(connection, Token)).AppliedOnUtc);
     }
 
+    [Fact]
+    public async Task Should_WaitForTheLock_When_AnotherConnectionHoldsIt()
+    {
+        await using var first = await fixture.OpenConnectionAsync();
+        await using var second = await fixture.OpenConnectionAsync();
+        var ledger = new MySqlMigrationLedger();
+        var held = await ledger.AcquireLockAsync(first, Token);
+
+        var waiting = ledger.AcquireLockAsync(second, Token);
+        var acquiredWhileHeld = await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromMilliseconds(500), Token)) == waiting;
+        await held.DisposeAsync();
+        await using var acquired = await waiting.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.False(acquiredWhileHeld);
+    }
+
+    [Fact]
+    public async Task Should_FailToLock_When_TheConnectionHasNoDatabase()
+    {
+        var builder = new MySqlConnectionStringBuilder(fixture.GetConnectionString()) { Database = "" };
+        await using var connection = new MySqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
+
+        var exception = await Assert.ThrowsAsync<MigrationLockException>(
+            () => new MySqlMigrationLedger().AcquireLockAsync(connection, Token));
+
+        Assert.Contains("database", exception.Message);
+    }
+
+    [Fact]
+    public async Task Should_StopWaitingForTheLock_When_TheWaitIsCancelled()
+    {
+        // The waiting connection is opened first, so it is disposed last, after the lock is released:
+        // a wait that ignored cancellation then ends, and the test fails instead of hanging.
+        await using var second = await fixture.OpenConnectionAsync();
+        await using var first = await fixture.OpenConnectionAsync();
+        var ledger = new MySqlMigrationLedger();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var held = await ledger.AcquireLockAsync(first, Token);
+        try
+        {
+            cancellation.CancelAfter(TimeSpan.FromMilliseconds(500));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => ledger.AcquireLockAsync(second, cancellation.Token).WaitAsync(TimeSpan.FromSeconds(10), Token));
+        }
+        finally
+        {
+            // Released explicitly: a pooled connection keeps its session, and the lock, when disposed.
+            await held.DisposeAsync();
+        }
+
+        // The cancelled wait does not take the lock later: once released, a third connection gets it.
+        await using var third = await fixture.OpenConnectionAsync();
+        await using var acquired = await ledger.AcquireLockAsync(third, Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<MySqlConnection> ResetAsync()

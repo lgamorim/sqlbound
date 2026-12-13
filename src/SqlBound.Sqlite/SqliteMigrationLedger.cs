@@ -18,6 +18,24 @@ public sealed class SqliteMigrationLedger : IMigrationLedger
     public bool SupportsTransactionalDdl => true;
 
     /// <inheritdoc />
+    /// <remarks>Microsoft.Data.Sqlite's timeout bounds only the wait for a busy or locked database.</remarks>
+    public bool CommandTimeoutLimitsExecution => false;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Takes no lock: SQLite has none a connection can hold across transactions. Each migration's
+    /// transaction takes the database's write lock as it begins, so two runs still take turns per
+    /// migration, and the ledger's version key refuses a second row: the run that loses fails and
+    /// rolls back instead of applying the migration twice. A migration that opts out of its
+    /// transaction has no such protection.
+    /// </remarks>
+    public Task<IAsyncDisposable> AcquireLockAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        _ = AsSqliteConnection(connection);
+        return Task.FromResult<IAsyncDisposable>(NoLock.Instance);
+    }
+
+    /// <inheritdoc />
     public async Task EnsureCreatedAsync(DbConnection connection, CancellationToken cancellationToken)
     {
         await using var command = AsSqliteConnection(connection).CreateCommand();
@@ -99,6 +117,13 @@ public sealed class SqliteMigrationLedger : IMigrationLedger
         return Convert.ToBoolean(
             await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
             System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private sealed class NoLock : IAsyncDisposable
+    {
+        public static readonly NoLock Instance = new();
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static SqliteConnection AsSqliteConnection(DbConnection connection) =>

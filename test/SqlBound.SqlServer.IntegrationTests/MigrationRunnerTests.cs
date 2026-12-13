@@ -80,6 +80,156 @@ public sealed class MigrationRunnerTests(SqlServerFixture fixture)
                 _clock, Token));
     }
 
+    [Fact]
+    public async Task Should_ReportTheScriptError_When_TheErrorClosesTheConnection()
+    {
+        await using (await ResetAsync("mr_fatal"))
+        {
+        }
+
+        await using var connection = await fixture.OpenConnectionAsync();
+        // Severity 20 ends the session, so the client's rollback finds no connection to roll back on.
+        var migration = Migration(
+            20260712100000, "fatal", "CREATE TABLE dbo.mr_fatal (id int); RAISERROR('fatal', 20, 1) WITH LOG;", "fatal");
+
+        var exception = await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token));
+
+        Assert.IsType<SqlException>(exception.InnerException);
+        await using var check = await fixture.OpenConnectionAsync();
+        Assert.False(await TableExistsAsync(check, "mr_fatal"));
+        Assert.Empty(await _ledger.GetAppliedAsync(check, Token));
+    }
+
+    [Fact]
+    public async Task Should_RunPastTheConnectionsCommandTimeout_When_NoTimeoutIsGiven()
+    {
+        await using (await ResetAsync())
+        {
+        }
+
+        var builder = new SqlConnectionStringBuilder(fixture.GetConnectionString()) { CommandTimeout = 1 };
+        await using var connection = new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
+        var migration = Migration(20260712100000, "slow", "WAITFOR DELAY '00:00:02';", "slow");
+
+        var applied = await MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token);
+
+        Assert.Single(applied);
+    }
+
+    [Fact]
+    public async Task Should_FailTheMigration_When_ItRunsPastTheGivenCommandTimeout()
+    {
+        await using var connection = await ResetAsync();
+        var migration = Migration(20260712100000, "slow", "WAITFOR DELAY '00:00:03';", "slow");
+
+        var exception = await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, TimeSpan.FromSeconds(1), Token));
+
+        Assert.Equal(-2, Assert.IsType<SqlException>(exception.InnerException).Number); // Timeout.
+        Assert.Empty(await _ledger.GetAppliedAsync(connection, Token));
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    [InlineData(-TimeSpan.TicksPerSecond)]
+    public async Task Should_ThrowArgumentOutOfRange_When_TheCommandTimeoutIsNotPositive(long ticks)
+    {
+        await using var connection = await ResetAsync();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => MigrationRunner.RunAsync(connection, _ledger, [], _clock, TimeSpan.FromTicks(ticks), Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => MigrationRunner.RevertAsync(connection, _ledger, [], TimeSpan.FromTicks(ticks), Token));
+    }
+
+    [Fact]
+    public async Task Should_ThrowArgumentOutOfRange_When_TheCommandTimeoutIsMoreSecondsThanAnIntHolds()
+    {
+        await using var connection = await ResetAsync();
+        var tooLong = TimeSpan.FromSeconds(int.MaxValue) + TimeSpan.FromSeconds(1);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => MigrationRunner.RunAsync(connection, _ledger, [], _clock, tooLong, Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => MigrationRunner.RevertAsync(connection, _ledger, [], tooLong, Token));
+    }
+
+    [Fact]
+    public async Task Should_AcceptTheCommandTimeout_When_ItIsExactlyAsManySecondsAsAnIntHolds()
+    {
+        await using var connection = await ResetAsync();
+        var longest = TimeSpan.FromSeconds(int.MaxValue);
+
+        var applied = await MigrationRunner.RunAsync(connection, _ledger, [], _clock, longest, Token);
+        var reverted = await MigrationRunner.RevertAsync(connection, _ledger, [], longest, Token);
+
+        Assert.Empty(applied);
+        Assert.Null(reverted);
+    }
+
+    [Fact]
+    public async Task Should_RoundTheCommandTimeoutUp_When_ItIsLessThanASecond()
+    {
+        await using var connection = await ResetAsync();
+        // Truncated, half a second would be 0 seconds, which means no limit, and the script would finish.
+        var migration = Migration(20260712100000, "slow", "WAITFOR DELAY '00:00:03';", "slow");
+
+        var exception = await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, TimeSpan.FromMilliseconds(500), Token));
+
+        Assert.Equal(-2, Assert.IsType<SqlException>(exception.InnerException).Number); // Timeout.
+    }
+
+    [Fact]
+    public async Task Should_ApplyAMigrationOnce_When_TwoRunsRaceForIt()
+    {
+        await using (await ResetAsync("mr_race"))
+        {
+        }
+
+        await using var first = await fixture.OpenConnectionAsync();
+        await using var second = await fixture.OpenConnectionAsync();
+        // The delay keeps the first run inside its migration while the second plans its own.
+        var migration = Migration(20260712100000, "race", "WAITFOR DELAY '00:00:01'; CREATE TABLE dbo.mr_race (id int);", "race");
+
+        var runs = await Task.WhenAll(
+            MigrationRunner.RunAsync(first, _ledger, [migration], _clock, Token),
+            MigrationRunner.RunAsync(second, _ledger, [migration], _clock, Token));
+
+        Assert.Equal(1, runs.Sum(applied => applied.Count));
+        Assert.Single(await _ledger.GetAppliedAsync(first, Token));
+    }
+
+    [Fact]
+    public async Task Should_KeepWhatRanAndRecordNothing_When_AScriptOutsideATransactionFails()
+    {
+        await using var connection = await ResetAsync("mr_notx");
+        var migration = Migration(
+            20260712100000, "notx", "-- sqlbound:no-transaction\nCREATE TABLE dbo.mr_notx (id int);\nSELECT 1 / 0;", "notx");
+
+        await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token));
+
+        Assert.True(await TableExistsAsync(connection, "mr_notx"));
+        Assert.Empty(await _ledger.GetAppliedAsync(connection, Token));
+    }
+
+    [Fact]
+    public async Task Should_ReleaseTheLock_When_AScriptChangesTheDatabase()
+    {
+        await using var connection = await ResetAsync();
+        // The ledger write then fails, as the ledger is not in tempdb, and the lock must still be released.
+        var migration = Migration(20260712100000, "use", "USE tempdb;", "use");
+        await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token));
+
+        await using var other = await fixture.OpenConnectionAsync();
+        await using var acquired = await _ledger.AcquireLockAsync(other, Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static Migration Migration(long version, string name, string upScript, string checksum) =>

@@ -7,4 +7,10 @@ public sealed class MySqlMigrationLedgerTests
     {
         Assert.False(new MySqlMigrationLedger().SupportsTransactionalDdl);
     }
+
+    [Fact]
+    public void Should_ReportThatTheCommandTimeoutLimitsExecution_When_TheProviderIsMySql()
+    {
+        Assert.True(new MySqlMigrationLedger().CommandTimeoutLimitsExecution);
+    }
 }

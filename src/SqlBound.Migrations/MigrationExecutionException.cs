@@ -1,9 +1,11 @@
 namespace SqlBound.Migrations;
 
 /// <summary>
-/// Thrown when a migration's script fails to execute against the database. The offending
-/// migration's transaction is rolled back before this is raised, so no partial change or ledger row
-/// survives. The database's own exception is the <see cref="Exception.InnerException"/>.
+/// Thrown when a migration's script fails to execute against the database. When the migration ran in
+/// a transaction, it is rolled back before this is raised, so no partial change or ledger row
+/// survives. On MySQL, and for a script that opts out with <c>-- sqlbound:no-transaction</c>, the
+/// statements that ran before the failure remain. The database's own exception is the
+/// <see cref="Exception.InnerException"/>.
 /// </summary>
 public sealed class MigrationExecutionException : Exception
 {

@@ -19,6 +19,34 @@ public sealed class SqlServerMigrationLedger : IMigrationLedger
     public bool SupportsTransactionalDdl => true;
 
     /// <inheritdoc />
+    public bool CommandTimeoutLimitsExecution => true;
+
+    /// <inheritdoc />
+    /// <remarks>An exclusive <c>sp_getapplock</c> owned by the session, scoped to the current database.</remarks>
+    public async Task<IAsyncDisposable> AcquireLockAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        var sqlConnection = AsSqlConnection(connection);
+        await using var command = sqlConnection.CreateCommand();
+        command.CommandType = CommandType.StoredProcedure;
+        command.CommandText = "sp_getapplock";
+        command.CommandTimeout = 0; // Wait as long as the holder needs; the token cancels.
+        command.Parameters.Add("@Resource", SqlDbType.NVarChar, 255).Value = TableName;
+        command.Parameters.Add("@LockMode", SqlDbType.VarChar, 32).Value = "Exclusive";
+        command.Parameters.Add("@LockOwner", SqlDbType.VarChar, 32).Value = "Session";
+        command.Parameters.Add("@LockTimeout", SqlDbType.Int).Value = -1;
+        var status = command.Parameters.Add("@ReturnValue", SqlDbType.Int);
+        status.Direction = ParameterDirection.ReturnValue;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        // 0 and 1 mean granted; a negative status is a timeout, cancellation, deadlock or error.
+        // The lock belongs to this database, so it is released there even if a script runs USE.
+        return status.Value is int granted and >= 0
+            ? new ApplicationLock(sqlConnection, sqlConnection.Database)
+            : throw new MigrationLockException(
+                $"Could not take the migration lock: sp_getapplock returned {status.Value}.");
+    }
+
+    /// <inheritdoc />
     public async Task EnsureCreatedAsync(DbConnection connection, CancellationToken cancellationToken)
     {
         await using var command = AsSqlConnection(connection).CreateCommand();
@@ -99,6 +127,21 @@ public sealed class SqlServerMigrationLedger : IMigrationLedger
         command.CommandText = $"DELETE FROM dbo.{TableName} WHERE version = @version;";
         command.Parameters.AddWithValue("@version", version);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed class ApplicationLock(SqlConnection connection, string database) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await using var command = connection.CreateCommand();
+            // A system procedure named through a database runs in that database's context.
+            command.CommandText =
+                $"EXEC {QuoteName(database)}.sys.sp_releaseapplock @Resource = @resource, @LockOwner = 'Session';";
+            command.Parameters.Add("@resource", SqlDbType.NVarChar, 255).Value = TableName;
+            await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
+        private static string QuoteName(string name) => $"[{name.Replace("]", "]]", StringComparison.Ordinal)}]";
     }
 
     private static SqlConnection AsSqlConnection(DbConnection connection) =>

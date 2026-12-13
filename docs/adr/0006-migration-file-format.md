@@ -101,3 +101,33 @@ rather than added speculatively.
 - M15 extends `IMigrationLedger` and the database-lifecycle commands to SQLite, Postgres, and MySQL,
   where the transactional-DDL differences (notably MySQL's implicit commit on DDL) must be
   reconciled.
+
+## Amendment (2026-12): the no-transaction header
+
+"No magic comments" above meant that no comment changes *what* a file contains: the up and down
+scripts stay separate files of plain, runnable SQL. One comment now changes *how* a file runs. A
+script whose first line, ignoring surrounding whitespace, is exactly `-- sqlbound:no-transaction`
+runs outside a transaction, where every other script on SQL Server, PostgreSQL and SQLite runs in
+one together with its ledger row.
+
+Some statements refuse a transaction: PostgreSQL's `CREATE INDEX CONCURRENTLY`, SQLite's `VACUUM`,
+SQL Server's `ALTER DATABASE`; SQLite also ignores `PRAGMA foreign_keys` inside one. Without an
+opt-out they cannot be applied through `migrate run` at all. The header is the smallest opt-out:
+
+- It is still a comment, so the file stays runnable as-is in any client, and it is visible where
+  the statement that needs it is.
+- It is per file, so an up-script and its down-script opt out separately.
+- Only the first line counts, and only that exact text, so a stray comment further down cannot
+  change how a migration runs. A first line that names `sqlbound` and a colon but is not that text
+  is rejected when the directory loads, so a typo cannot run the script in the transaction it
+  asked to avoid.
+
+A script that opts out loses what the transaction gave it, as every MySQL migration does
+([ADR 0007](0007-mysql-migrations-not-transactional.md)): a failure partway leaves the statements
+that ran, and no ledger row is written. Such a script should hold the one statement that needs it:
+SqlBound still sends the script as one command, which PostgreSQL runs as an implicit transaction
+when it holds several statements, and in which SQL Server carries on past a failing statement
+unless `XACT_ABORT` is on. Splitting the script into statements would need a SQL parser per
+dialect, which the format avoids. The header is part of the up-script, so adding or removing it
+is an edit the checksum detects. Other directives (a per-script timeout, batch separators) are
+not added by this amendment.
