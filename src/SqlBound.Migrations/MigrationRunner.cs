@@ -57,7 +57,7 @@ public static class MigrationRunner
         IReadOnlyList<Migration> migrations,
         CancellationToken cancellationToken)
     {
-        await ledger.EnsureCreatedAsync(connection, cancellationToken).ConfigureAwait(false);
+        // No EnsureCreated: with no ledger table nothing is applied, so there is nothing to revert.
         var applied = await ledger.GetAppliedAsync(connection, cancellationToken).ConfigureAwait(false);
         var target = MigrationReverter.Plan(migrations, applied);
         if (target is null)
@@ -98,7 +98,10 @@ public static class MigrationRunner
         }
     }
 
-    /// <summary>Reports each migration's state relative to the ledger, without changing anything.</summary>
+    /// <summary>
+    /// Reports each migration's state relative to the ledger, without changing anything: when the
+    /// ledger table does not exist, every migration on disk is pending, and the table is not created.
+    /// </summary>
     /// <param name="connection">An open connection to the target database.</param>
     /// <param name="ledger">The migration ledger for the target provider.</param>
     /// <param name="migrations">The migrations on disk, as loaded from the directory.</param>
@@ -110,7 +113,6 @@ public static class MigrationRunner
         IReadOnlyList<Migration> migrations,
         CancellationToken cancellationToken)
     {
-        await ledger.EnsureCreatedAsync(connection, cancellationToken).ConfigureAwait(false);
         var applied = await ledger.GetAppliedAsync(connection, cancellationToken).ConfigureAwait(false);
         return MigrationStatusReport.Build(migrations, applied);
     }

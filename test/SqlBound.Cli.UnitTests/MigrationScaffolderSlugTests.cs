@@ -22,4 +22,18 @@ public sealed class MigrationScaffolderSlugTests
     {
         Assert.Empty(MigrationScaffolder.Slugify(name));
     }
+
+    [Fact]
+    public void Should_CapTheSlugAtTwoHundredCharacters_When_TheNameIsLonger()
+    {
+        Assert.Equal(new string('a', 200), MigrationScaffolder.Slugify(new string('a', 250)));
+    }
+
+    [Fact]
+    public void Should_NotEndWithAnUnderscore_When_TheCapFallsOnASeparator()
+    {
+        var slug = MigrationScaffolder.Slugify(new string('a', 199) + " bcd");
+
+        Assert.Equal(new string('a', 199), slug);
+    }
 }

@@ -85,6 +85,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   generator emits cannot be read, and a query in a file that a build target
   adds to the compile items while it runs is not seen. See ADR 0009.
 
+- A migration name is 1 to 200 characters of `[A-Za-z0-9_]`, as ADR 0006
+  specifies. Loading the migrations directory rejects a file whose name is
+  longer or has any other character, naming the rule, where before `migrate
+  run` failed on MySQL and SQL Server only when it inserted the ledger row.
+  `migrate add` cuts a longer slug to 200 characters.
+- `AppliedMigration.AppliedOnUtc` is always of `DateTimeKind.Utc`: a local
+  time is converted to UTC and a time of unspecified kind is taken as UTC,
+  including one set with a `with` expression.
+
 ### Removed
 
 - macOS is no longer a claimed operating system: CI stopped running the
@@ -94,6 +103,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `migrate status` and `migrate revert` (`MigrationRunner.StatusAsync` and
+  `RevertAsync`) no longer create the `_sqlbound_migrations` table, so they
+  work with a read-only login. `IMigrationLedger.GetAppliedAsync` returns
+  empty when the table does not exist instead of throwing.
+- The migration ledgers read `applied_on_utc` back as UTC; SQL Server, MySQL
+  and SQLite returned it with an unspecified kind.
+- The SQL Server ledger stores `applied_on_utc` as `datetime2`; untyped, the
+  parameter was sent as `datetime`, which rounds to about 3 ms.
+- The PostgreSQL ledger no longer rejects a local `AppliedOnUtc`, and no
+  ledger stores one as if it were UTC: it is converted first.
 - A NULL parameter through `SqlSession` or a generated method no longer fails
   against a SQL Server `varbinary` column with "Implicit conversion from data
   type nvarchar to varbinary(max) is not allowed" (use

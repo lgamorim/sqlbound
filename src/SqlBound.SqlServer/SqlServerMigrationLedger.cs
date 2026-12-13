@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using SqlBound.Migrations;
@@ -38,8 +39,12 @@ public sealed class SqlServerMigrationLedger : IMigrationLedger
         DbConnection connection, CancellationToken cancellationToken)
     {
         await using var command = AsSqlConnection(connection).CreateCommand();
+        // With no ledger table the batch returns no result set, so the loop below reads nothing.
         command.CommandText =
-            $"SELECT version, name, checksum, applied_on_utc, execution_ms FROM dbo.{TableName} ORDER BY version;";
+            $"""
+            IF OBJECT_ID(N'dbo.{TableName}', N'U') IS NOT NULL
+            SELECT version, name, checksum, applied_on_utc, execution_ms FROM dbo.{TableName} ORDER BY version;
+            """;
 
         var applied = new List<AppliedMigration>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -70,7 +75,8 @@ public sealed class SqlServerMigrationLedger : IMigrationLedger
         command.Parameters.AddWithValue("@version", migration.Version);
         command.Parameters.AddWithValue("@name", migration.Name);
         command.Parameters.AddWithValue("@checksum", migration.Checksum);
-        command.Parameters.AddWithValue("@appliedOnUtc", migration.AppliedOnUtc);
+        // Typed: AddWithValue infers datetime, which rounds to about 3 ms.
+        command.Parameters.Add("@appliedOnUtc", SqlDbType.DateTime2).Value = migration.AppliedOnUtc;
         command.Parameters.AddWithValue("@executionMs", migration.ExecutionMs);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

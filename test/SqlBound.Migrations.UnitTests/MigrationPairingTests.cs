@@ -58,6 +58,16 @@ public sealed class MigrationPairingTests
     }
 
     [Fact]
+    public void Should_NameTheRules_When_AFileNameIsRejected()
+    {
+        var exception = Assert.Throws<MigrationFormatException>(
+            () => MigrationPairing.Pair([$"20260712143000_{new string('a', 201)}.up.sql"]));
+
+        Assert.Contains("200", exception.Message);
+        Assert.Contains("[A-Za-z0-9_]", exception.Message);
+    }
+
+    [Fact]
     public void Should_Throw_When_DownHasNoMatchingUp()
     {
         var exception = Assert.Throws<MigrationFormatException>(() => MigrationPairing.Pair(

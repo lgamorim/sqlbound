@@ -11,6 +11,10 @@ namespace SqlBound.Cli;
 /// </summary>
 internal static class MigrationScaffolder
 {
+    // The longest name the migration loader accepts (MigrationFileName.MaxNameLength in
+    // SqlBound.Migrations), which is what the ledgers' name columns hold.
+    private const int MaxSlugLength = 200;
+
     public static IReadOnlyList<string> Create(
         string migrationsDirectory, string name, bool reversible, TimeProvider timeProvider)
     {
@@ -59,7 +63,9 @@ internal static class MigrationScaffolder
             }
         }
 
-        return builder.ToString();
+        return builder.Length <= MaxSlugLength
+            ? builder.ToString()
+            : builder.ToString(0, MaxSlugLength).TrimEnd('_');
     }
 
     private static string WriteScript(

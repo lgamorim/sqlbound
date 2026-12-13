@@ -37,6 +37,11 @@ public sealed class SqliteMigrationLedger : IMigrationLedger
     public async Task<IReadOnlyList<AppliedMigration>> GetAppliedAsync(
         DbConnection connection, CancellationToken cancellationToken)
     {
+        if (!await TableExistsAsync(connection, cancellationToken).ConfigureAwait(false))
+        {
+            return [];
+        }
+
         await using var command = AsSqliteConnection(connection).CreateCommand();
         command.CommandText =
             $"SELECT version, name, checksum, applied_on_utc, execution_ms FROM {TableName} ORDER BY version;";
@@ -84,6 +89,16 @@ public sealed class SqliteMigrationLedger : IMigrationLedger
         command.CommandText = $"DELETE FROM {TableName} WHERE version = @version;";
         command.Parameters.AddWithValue("@version", version);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    // Checked rather than caught, so a missing table never puts an error inside a caller's transaction.
+    private static async Task<bool> TableExistsAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = AsSqliteConnection(connection).CreateCommand();
+        command.CommandText = $"SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = '{TableName}';";
+        return Convert.ToBoolean(
+            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+            System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static SqliteConnection AsSqliteConnection(DbConnection connection) =>
