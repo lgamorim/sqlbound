@@ -49,7 +49,8 @@ internal static class MigrationScaffolder
         var version = ToVersion(now);
         var newest = Directory.EnumerateFiles(migrationsDirectory)
             .Select(Path.GetFileName)
-            .Select(fileName => (FileName: fileName!, Version: VersionOf(fileName!)))
+            .OfType<string>()
+            .Select(fileName => (FileName: fileName, Version: VersionOf(fileName)))
             .Where(file => file.Version is not null)
             .OrderByDescending(file => file.Version)
             .FirstOrDefault(); // A default, with no version, when the directory holds none.

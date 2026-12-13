@@ -54,6 +54,22 @@ public sealed class MigrationCliTests : IDisposable
         Assert.False(File.Exists(database));
     }
 
+    [Theory]
+    [InlineData("status")]
+    [InlineData("revert")]
+    public async Task Should_FailWithoutCreatingTheDatabase_When_AFileUriWithNoModeNamesAMissingFile(string command)
+    {
+        var database = Path.Combine(_directory, "missing.db");
+        var uri = $"file:{database.Replace('\\', '/')}";
+
+        var exitCode = await MigrateCommand.Build()
+            .Parse([command, "--connection", $"sqlite://{uri}", "--migrations", _directory])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, exitCode);
+        Assert.False(File.Exists(database));
+    }
+
     [Fact]
     public async Task Should_ReportStatus_When_StatusTargetsAFileUriThatMayCreateTheDatabase()
     {

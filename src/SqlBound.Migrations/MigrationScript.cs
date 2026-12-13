@@ -44,7 +44,9 @@ internal static class MigrationScript
     /// <summary>
     /// Whether the script holds anything but whitespace and comments: <c>--</c> and MySQL's <c>#</c>
     /// line comments, ended by a line feed or a carriage return, and <c>/* */</c> block comments,
-    /// which nest as on SQL Server and PostgreSQL. The down file <c>migrate add</c> writes holds only a
+    /// ended by their first <c>*/</c> as on SQLite and MySQL. A nested comment, which SQL Server and
+    /// PostgreSQL allow, then reads as SQL from its first <c>*/</c> on, so a down script that holds only
+    /// one counts as reversible. The down file <c>migrate add</c> writes holds only a
     /// comment until it is filled in, and running it would revert nothing. A MySQL or MariaDB
     /// executable comment (<c>/*! … */</c>, <c>/*M! … */</c>) counts as SQL. No statement starts
     /// with <c>#</c> on any provider, so reading it as a comment cannot hide one.
@@ -76,34 +78,12 @@ internal static class MigrationScript
         return false;
     }
 
-    // The index after the block comment that opens at start, counting nested ones; the script's end
-    // when it is never closed.
+    // The index after the block comment that opens at start: its first */, where SQLite and MySQL
+    // end it; the script's end when it is never closed.
     private static int EndOfBlockComment(string script, int start)
     {
-        var depth = 0;
-        var index = start;
-        while (index < script.Length)
-        {
-            if (StartsWith(script, index, "/*"))
-            {
-                depth++;
-                index += 2;
-            }
-            else if (StartsWith(script, index, "*/"))
-            {
-                index += 2;
-                if (--depth == 0)
-                {
-                    return index;
-                }
-            }
-            else
-            {
-                index++;
-            }
-        }
-
-        return script.Length;
+        var end = script.IndexOf("*/", start + 2, StringComparison.Ordinal);
+        return end < 0 ? script.Length : end + 2;
     }
 
     private static bool StartsWith(string script, int index, string value) =>

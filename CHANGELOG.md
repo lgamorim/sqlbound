@@ -139,10 +139,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   specifies. Loading the migrations directory rejects any other length,
   naming the rule: a leading zero, as in `020260712143000_x.down.sql`, used to
   pair that file silently with `20260712143000_x.up.sql`. A directory with a
-  shorter version, which `migrate add` never wrote, no longer loads: pad the
-  version with leading zeros to 14 digits (`1_init.up.sql` becomes
-  `00000000000001_init.up.sql`), which keeps the number the ledger matches
-  applied migrations by.
+  version of any other length, which `migrate add` never wrote, no longer
+  loads. The ledger matches applied migrations by the version's number:
+  - A shorter version keeps its number when padded with leading zeros to 14
+    digits (`1_init.up.sql` becomes `00000000000001_init.up.sql`).
+  - A longer version cannot keep its number. Rename the files to a 14-digit
+    version and, if the migration is already applied, set the `version` of
+    its row in `_sqlbound_migrations` to the same number, or `migrate status`
+    reports it as missing and the renamed one as pending.
 - A down script holding only comments and whitespace, as `migrate add` writes
   it, makes the migration irreversible (`Migration.IsReversible` is `false`),
   so `migrate revert` refuses it, saying it has no SQL. Before, revert ran the

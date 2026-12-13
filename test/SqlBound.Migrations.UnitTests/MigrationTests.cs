@@ -51,7 +51,6 @@ public sealed class MigrationTests
     [InlineData("/* never closed")]
     [InlineData("# TODO write the rollback")]
     [InlineData("-- a\r\n# b\n")]
-    [InlineData("/* todo /* later */ */")]
     public void Should_BeIrreversible_When_TheDownScriptHasNoSql(string downScript)
     {
         var migration = Create("m") with { DownScript = downScript };
@@ -69,6 +68,7 @@ public sealed class MigrationTests
     [InlineData("-- undo\rDROP TABLE items;")]
     [InlineData("# undo\rDROP TABLE items;")]
     [InlineData("/* a /* nested */ comment */ DROP TABLE items;")]
+    [InlineData("/* regenerate from scripts/*.sql */\nDROP TABLE items;")]
     [InlineData("-")]
     [InlineData("/")]
     public void Should_BeReversible_When_TheDownScriptHasSql(string downScript)

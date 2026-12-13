@@ -40,20 +40,28 @@ internal static class ProviderServices
         _ => new SqlConnection(target.ConnectionString),
     };
 
-    // Only the default mode of a plain path changes. A file: URI is opened as written, as database
-    // drop does: SQLite refuses its own mode= when it is wider than the open flags, so a URI that
-    // asks to create stays able to. An in-memory or read-only database is left as it was asked for.
+    // Only the default mode changes, and only where the data source does not choose its own: a
+    // file: URI with a mode= parameter is opened as written, since SQLite refuses a URI mode wider
+    // than the open flags. An in-memory or read-only database is left as it was asked for.
     private static string WithoutCreate(string connectionString)
     {
         var builder = new SqliteConnectionStringBuilder(connectionString);
         if (builder.Mode == SqliteOpenMode.ReadWriteCreate
-            && !builder.DataSource.StartsWith("file:", StringComparison.Ordinal)
-            && builder.DataSource != ":memory:")
+            && builder.DataSource != ":memory:"
+            && !UriSetsMode(builder.DataSource))
         {
             builder.Mode = SqliteOpenMode.ReadWrite;
         }
 
         return builder.ConnectionString;
+    }
+
+    private static bool UriSetsMode(string dataSource)
+    {
+        var query = dataSource.IndexOf('?', StringComparison.Ordinal);
+        return dataSource.StartsWith("file:", StringComparison.Ordinal)
+            && query >= 0
+            && dataSource[(query + 1)..].Split('&').Any(parameter => parameter.StartsWith("mode=", StringComparison.Ordinal));
     }
 
     public static IMigrationLedger Ledger(string provider) => provider switch
