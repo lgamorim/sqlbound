@@ -32,7 +32,8 @@ different migrations claiming the same number after a merge. A UTC timestamp (`y
 sorts chronologically under a plain lexicographic/numeric ordering, is monotonic, and effectively
 never collides across branches. This is why Rails, SQLx (default), and Flyway's timestamp mode all
 use it. The cost — a wall-clock read makes `migrate add` non-deterministic — is neutralized by
-injecting `TimeProvider`, which `testing.md` already mandates for exactly this reason.
+injecting `TimeProvider`, which `core/testing-philosophy.md` already mandates for exactly this
+reason.
 
 **3. History tracking.** The database needs a durable record of which migrations have been applied,
 readable before a `run` to compute the pending set and before a `revert` to find the top of the

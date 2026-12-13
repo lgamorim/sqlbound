@@ -55,7 +55,7 @@ await connection.OpenAsync();
 var byCategory = await Catalog.GetByCategoryAsync(connection, "books");
 
 // Dapper on the same connection for a query composed at runtime:
-var sql = $"SELECT * FROM items WHERE {BuildDynamicFilter(request)} ORDER BY id";
+var sql = $"SELECT id AS Id, name AS Name, price AS Price FROM items WHERE {BuildDynamicFilter(request)} ORDER BY id";
 var filtered = await connection.QueryAsync<Item>(sql, request.Parameters);
 ```
 

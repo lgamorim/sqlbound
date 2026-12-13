@@ -171,6 +171,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The README inside every package named the CLI package `sqlbound`; it is
+  `SqlBound.Cli`, whose command is `sqlbound`.
 - Two `migrate add`s in the same second no longer give two migrations one
   version, after which the directory would not load. A new migration's
   version is the current second, or the second after the newest migration in
@@ -328,9 +330,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.0-rc.1] - 2026-07-12
 
 First release candidate for 1.0 (Phase 6 — Ship, M16). Freezes the public API
-and finalizes packaging ahead of the stable 1.0.0 release. No functional
-changes to the query, verification, or migration engines from `0.5.0` beyond
-the MySQL scanner fix below.
+and finalizes packaging ahead of the stable 1.0.0 release, and was published
+to nuget.org as a prerelease. Besides packaging, it changes behaviour from
+`0.5.0`: the MySQL parameter scanner fixes, the exception
+`SqlSession.FetchScalarAsync<T>` throws for a failed conversion, and
+`database drop` for SQLite, all under Fixed below; and three migration types
+made `internal`, a breaking change, under Changed.
 
 ### Added
 
@@ -348,9 +353,11 @@ the MySQL scanner fix below.
 - ADR 0008: public-API stability policy, package-signing rationale, and the
   documentation-site decision.
 - A DocFX documentation site published to GitHub Pages.
-- A tag-triggered NuGet release workflow (publish deliberately gated off until
-  the 1.0.0 promotion, and additionally guarded by a required
-  `expected-version` input that must match the packed output).
+- A tag-triggered NuGet release workflow. A tag push only packs; publishing to
+  nuget.org takes a manual run with `publish` set, guarded by a required
+  `expected-version` input that must match the packed output. This candidate
+  was published that way, as a prerelease (the `v1.0.0-rc.1` tag message,
+  written before, says it was not).
 
 ### Fixed
 

@@ -12,6 +12,7 @@ on the same connection and transaction.
 - **[Source on GitHub](https://github.com/lgamorim/sqlbound)** — issues, releases, and the changelog.
 
 ```csharp
+using System.Data.Common;
 using SqlBound;
 
 public static partial class ItemQueries

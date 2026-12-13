@@ -63,7 +63,7 @@ public sealed class PreparePostgresFixture : IAsyncLifetime
                     "The Postgres container is required in CI.", _startupFailure);
             }
 
-            Assert.Skip($"Postgres container unavailable (is Docker running?): {_startupFailure?.Message}");
+            Assert.Skip($"Postgres container unavailable (is Docker running, with Linux containers?): {_startupFailure?.Message}");
         }
 
         return $"postgresql://sqlbound:sqlbound@{_container.Hostname}:{_container.GetMappedPublicPort(5432)}/sqlbound";
