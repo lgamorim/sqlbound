@@ -189,6 +189,19 @@ public sealed class MigrationRunnerTests(SqlServerFixture fixture)
         Assert.Empty(await _ledger.GetAppliedAsync(connection, Token));
     }
 
+    [Fact]
+    public async Task Should_ReleaseTheLock_When_AScriptChangesTheDatabase()
+    {
+        await using var connection = await ResetAsync();
+        // The ledger write then fails, as the ledger is not in tempdb, and the lock must still be released.
+        var migration = Migration(20260712100000, "use", "USE tempdb;", "use");
+        await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token));
+
+        await using var other = await fixture.OpenConnectionAsync();
+        await using var acquired = await _ledger.AcquireLockAsync(other, Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static Migration Migration(long version, string name, string upScript, string checksum) =>

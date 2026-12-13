@@ -118,10 +118,16 @@ opt-out they cannot be applied through `migrate run` at all. The header is the s
   the statement that needs it is.
 - It is per file, so an up-script and its down-script opt out separately.
 - Only the first line counts, and only that exact text, so a stray comment further down cannot
-  change how a migration runs.
+  change how a migration runs. A first line that names `sqlbound` and a colon but is not that text
+  is rejected when the directory loads, so a typo cannot run the script in the transaction it
+  asked to avoid.
 
 A script that opts out loses what the transaction gave it, as every MySQL migration does
 ([ADR 0007](0007-mysql-migrations-not-transactional.md)): a failure partway leaves the statements
-that ran, and no ledger row is written. The header is part of the up-script, so adding or removing
-it is an edit the checksum detects. Other directives (a per-script timeout, batch separators) are
+that ran, and no ledger row is written. Such a script should hold the one statement that needs it:
+SqlBound still sends the script as one command, which PostgreSQL runs as an implicit transaction
+when it holds several statements, and in which SQL Server carries on past a failing statement
+unless `XACT_ABORT` is on. Splitting the script into statements would need a SQL parser per
+dialect, which the format avoids. The header is part of the up-script, so adding or removing it
+is an edit the checksum detects. Other directives (a per-script timeout, batch separators) are
 not added by this amendment.

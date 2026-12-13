@@ -74,24 +74,28 @@ public sealed class NpgsqlMigrationRunnerTests(PostgresFixture fixture)
     }
 
     [Fact]
-    public async Task Should_RunTheScriptOutsideATransaction_When_ItOptsOut()
+    public async Task Should_RunTheUpScriptOutsideATransaction_When_ItOptsOut()
     {
         await using var connection = await ResetAsync("mr_concurrent");
         var ledger = new NpgsqlMigrationLedger();
-        var create = new Migration(
-            20260712100000, "create", "CREATE TABLE mr_concurrent (id int);", null, "create".PadRight(64, '0'));
-        var index = new Migration(
-            20260712110000, "index",
-            "-- sqlbound:no-transaction\nCREATE INDEX CONCURRENTLY ix_mr_concurrent ON mr_concurrent (id);",
-            "-- sqlbound:no-transaction\nDROP INDEX CONCURRENTLY ix_mr_concurrent;",
-            "index".PadRight(64, '0'));
 
-        var applied = await MigrationRunner.RunAsync(connection, ledger, [create, index], TimeProvider.System, Token);
+        var applied = await MigrationRunner.RunAsync(
+            connection, ledger, [CreateTable, ConcurrentIndex], TimeProvider.System, Token);
+
         Assert.Equal(2, applied.Count);
         Assert.True(await TableExistsAsync(connection, "ix_mr_concurrent"));
+    }
 
-        var reverted = await MigrationRunner.RevertAsync(connection, ledger, [create, index], Token);
-        Assert.Equal(20260712110000, reverted!.Version);
+    [Fact]
+    public async Task Should_RunTheDownScriptOutsideATransaction_When_ItOptsOut()
+    {
+        await using var connection = await ResetAsync("mr_concurrent");
+        var ledger = new NpgsqlMigrationLedger();
+        await MigrationRunner.RunAsync(connection, ledger, [CreateTable, ConcurrentIndex], TimeProvider.System, Token);
+
+        var reverted = await MigrationRunner.RevertAsync(connection, ledger, [CreateTable, ConcurrentIndex], Token);
+
+        Assert.Equal(ConcurrentIndex, reverted);
         Assert.False(await TableExistsAsync(connection, "ix_mr_concurrent"));
     }
 
@@ -114,6 +118,15 @@ public sealed class NpgsqlMigrationRunnerTests(PostgresFixture fixture)
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static Migration CreateTable { get; } = new(
+        20260712100000, "create", "CREATE TABLE mr_concurrent (id int);", null, "create".PadRight(64, '0'));
+
+    private static Migration ConcurrentIndex { get; } = new(
+        20260712110000, "index",
+        "-- sqlbound:no-transaction\nCREATE INDEX CONCURRENTLY ix_mr_concurrent ON mr_concurrent (id);",
+        "-- sqlbound:no-transaction\nDROP INDEX CONCURRENTLY ix_mr_concurrent;",
+        "index".PadRight(64, '0'));
 
     private async Task<NpgsqlConnection> ResetAsync(string table)
     {

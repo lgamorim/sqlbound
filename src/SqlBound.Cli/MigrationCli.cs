@@ -66,7 +66,8 @@ internal static class MigrationCli
                 return await action(connection, ledger, migrations).ConfigureAwait(false);
             }
             catch (Exception exception)
-                when (exception is MigrationInconsistencyException or MigrationExecutionException or DbException)
+                when (exception is MigrationInconsistencyException or MigrationExecutionException or MigrationLockException
+                    or DbException)
             {
                 Console.Error.WriteLine($"error: {exception.Message}");
                 return 1;

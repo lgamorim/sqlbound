@@ -19,6 +19,16 @@ public static class MigrationRunner
     // ADO.NET's "no limit": every provider's CommandTimeout of 0 waits indefinitely.
     private const int NoCommandTimeout = 0;
 
+    // Null keeps the connection's own timeout: on SQLite a timeout of 0 would wait for a lock forever.
+    private static int? DefaultCommandTimeout(IMigrationLedger ledger) =>
+        ledger.CommandTimeoutLimitsExecution ? NoCommandTimeout : null;
+
+    // With no transaction the script has already taken effect, so cancelling the ledger write would
+    // leave it applied but unrecorded; it is written regardless. In a transaction, a cancelled write
+    // rolls the script back with it.
+    private static CancellationToken WriteToken(DbTransaction? transaction, CancellationToken cancellationToken) =>
+        transaction is null ? CancellationToken.None : cancellationToken;
+
     private static int ToSeconds(TimeSpan commandTimeout)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(commandTimeout, TimeSpan.Zero);
@@ -28,7 +38,9 @@ public static class MigrationRunner
 
     /// <summary>
     /// Applies every pending migration, in version order. A script runs with no command timeout,
-    /// whatever the connection's default, so a long migration is never cut off.
+    /// whatever the connection's default, so a long migration is never cut off; where the provider's
+    /// timeout bounds only a wait for locks (<see cref="IMigrationLedger.CommandTimeoutLimitsExecution"/>
+    /// is <see langword="false"/>, as on SQLite), the connection's own timeout applies.
     /// </summary>
     /// <param name="connection">An open connection to the target database.</param>
     /// <param name="ledger">The migration ledger for the target provider.</param>
@@ -44,7 +56,7 @@ public static class MigrationRunner
         IReadOnlyList<Migration> migrations,
         TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        RunCoreAsync(connection, ledger, migrations, timeProvider, NoCommandTimeout, cancellationToken);
+        RunCoreAsync(connection, ledger, migrations, timeProvider, DefaultCommandTimeout(ledger), cancellationToken);
 
     /// <summary>
     /// Applies every pending migration, in version order, failing a migration whose script runs
@@ -56,7 +68,8 @@ public static class MigrationRunner
     /// <param name="timeProvider">Supplies the <c>applied_on_utc</c> timestamp.</param>
     /// <param name="commandTimeout">
     /// How long each script may run, rounded up to whole seconds; positive and at most
-    /// <see cref="int.MaxValue"/> seconds.
+    /// <see cref="int.MaxValue"/> seconds. Where <see cref="IMigrationLedger.CommandTimeoutLimitsExecution"/>
+    /// is <see langword="false"/>, as on SQLite, it bounds only how long a script waits for locks.
     /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The migrations applied by this run, in order; empty when already up to date.</returns>
@@ -77,18 +90,18 @@ public static class MigrationRunner
         IMigrationLedger ledger,
         IReadOnlyList<Migration> migrations,
         TimeProvider timeProvider,
-        int commandTimeoutSeconds,
+        int? commandTimeoutSeconds,
         CancellationToken cancellationToken)
     {
         // Locked before the ledger is read, so a concurrent run plans from what this one applied.
         var migrationLock = await ledger.AcquireLockAsync(connection, cancellationToken).ConfigureAwait(false);
+        var appliedNow = new List<AppliedMigration>();
         try
         {
             await ledger.EnsureCreatedAsync(connection, cancellationToken).ConfigureAwait(false);
             var applied = await ledger.GetAppliedAsync(connection, cancellationToken).ConfigureAwait(false);
             var plan = MigrationPlan.Create(migrations, applied);
 
-            var appliedNow = new List<AppliedMigration>();
             foreach (var migration in plan.Pending)
             {
                 var record = await ApplyAsync(
@@ -96,20 +109,20 @@ public static class MigrationRunner
                     .ConfigureAwait(false);
                 appliedNow.Add(record);
             }
-
-            await migrationLock.DisposeAsync().ConfigureAwait(false);
-            return appliedNow;
         }
-        catch
+        finally
         {
             await TryReleaseAsync(migrationLock).ConfigureAwait(false);
-            throw;
         }
+
+        return appliedNow;
     }
 
     /// <summary>
     /// Reverts the most recently applied migration, running its down-script with no command
-    /// timeout, whatever the connection's default.
+    /// timeout, whatever the connection's default; where the provider's timeout bounds only a wait
+    /// for locks (<see cref="IMigrationLedger.CommandTimeoutLimitsExecution"/> is
+    /// <see langword="false"/>, as on SQLite), the connection's own timeout applies.
     /// </summary>
     /// <param name="connection">An open connection to the target database.</param>
     /// <param name="ledger">The migration ledger for the target provider.</param>
@@ -123,7 +136,7 @@ public static class MigrationRunner
         IMigrationLedger ledger,
         IReadOnlyList<Migration> migrations,
         CancellationToken cancellationToken) =>
-        RevertCoreAsync(connection, ledger, migrations, NoCommandTimeout, cancellationToken);
+        RevertCoreAsync(connection, ledger, migrations, DefaultCommandTimeout(ledger), cancellationToken);
 
     /// <summary>
     /// Reverts the most recently applied migration, failing if its down-script runs longer than
@@ -134,7 +147,8 @@ public static class MigrationRunner
     /// <param name="migrations">The migrations on disk, as loaded from the directory.</param>
     /// <param name="commandTimeout">
     /// How long the down-script may run, rounded up to whole seconds; positive and at most
-    /// <see cref="int.MaxValue"/> seconds.
+    /// <see cref="int.MaxValue"/> seconds. Where <see cref="IMigrationLedger.CommandTimeoutLimitsExecution"/>
+    /// is <see langword="false"/>, as on SQLite, it bounds only how long the script waits for locks.
     /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The reverted migration, or <see langword="null"/> when nothing was applied.</returns>
@@ -153,22 +167,19 @@ public static class MigrationRunner
         DbConnection connection,
         IMigrationLedger ledger,
         IReadOnlyList<Migration> migrations,
-        int commandTimeoutSeconds,
+        int? commandTimeoutSeconds,
         CancellationToken cancellationToken)
     {
         // Locked before the ledger is read, so a concurrent run or revert cannot change it meanwhile.
         var migrationLock = await ledger.AcquireLockAsync(connection, cancellationToken).ConfigureAwait(false);
         try
         {
-            var reverted = await RevertLockedAsync(connection, ledger, migrations, commandTimeoutSeconds, cancellationToken)
+            return await RevertLockedAsync(connection, ledger, migrations, commandTimeoutSeconds, cancellationToken)
                 .ConfigureAwait(false);
-            await migrationLock.DisposeAsync().ConfigureAwait(false);
-            return reverted;
         }
-        catch
+        finally
         {
             await TryReleaseAsync(migrationLock).ConfigureAwait(false);
-            throw;
         }
     }
 
@@ -176,7 +187,7 @@ public static class MigrationRunner
         DbConnection connection,
         IMigrationLedger ledger,
         IReadOnlyList<Migration> migrations,
-        int commandTimeoutSeconds,
+        int? commandTimeoutSeconds,
         CancellationToken cancellationToken)
     {
         // No EnsureCreated: with no ledger table nothing is applied, so there is nothing to revert.
@@ -196,7 +207,8 @@ public static class MigrationRunner
         {
             await ExecuteScriptAsync(
                 connection, transaction, downScript, commandTimeoutSeconds, cancellationToken).ConfigureAwait(false);
-            await ledger.RemoveAsync(connection, transaction, target.Version, cancellationToken).ConfigureAwait(false);
+            await ledger.RemoveAsync(connection, transaction, target.Version, WriteToken(transaction, cancellationToken))
+                .ConfigureAwait(false);
             if (transaction is not null)
             {
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -243,7 +255,7 @@ public static class MigrationRunner
         IMigrationLedger ledger,
         Migration migration,
         TimeProvider timeProvider,
-        int commandTimeoutSeconds,
+        int? commandTimeoutSeconds,
         CancellationToken cancellationToken)
     {
         DbTransaction? transaction = ledger.SupportsTransactionalDdl && !MigrationScript.OptsOutOfTransaction(migration.UpScript)
@@ -262,7 +274,8 @@ public static class MigrationRunner
                 migration.Checksum,
                 timeProvider.GetUtcNow().UtcDateTime,
                 stopwatch.ElapsedMilliseconds);
-            await ledger.RecordAppliedAsync(connection, transaction, record, cancellationToken).ConfigureAwait(false);
+            await ledger.RecordAppliedAsync(connection, transaction, record, WriteToken(transaction, cancellationToken))
+                .ConfigureAwait(false);
             if (transaction is not null)
             {
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -285,8 +298,8 @@ public static class MigrationRunner
         }
     }
 
-    // Best effort, on the way out of a failure: the session may be gone, which releases the lock
-    // anyway, and a failed release must not replace the error that ended the run.
+    // Best effort: a release fails only when the session is gone, which releases the lock anyway, and
+    // its failure must neither replace the error that ended the run nor fail a run that committed.
     private static async Task TryReleaseAsync(IAsyncDisposable migrationLock)
     {
         try
@@ -323,13 +336,16 @@ public static class MigrationRunner
         DbConnection connection,
         DbTransaction? transaction,
         string script,
-        int commandTimeoutSeconds,
+        int? commandTimeoutSeconds,
         CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = script;
-        command.CommandTimeout = commandTimeoutSeconds;
+        if (commandTimeoutSeconds is { } seconds)
+        {
+            command.CommandTimeout = seconds;
+        }
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }

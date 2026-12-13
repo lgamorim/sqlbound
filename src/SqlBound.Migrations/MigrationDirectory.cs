@@ -26,9 +26,13 @@ public static class MigrationDirectory
         foreach (var pair in pairs)
         {
             var upScript = File.ReadAllText(Path.Combine(path, pair.UpFileName));
-            var downScript = pair.DownFileName is null
-                ? null
-                : File.ReadAllText(Path.Combine(path, pair.DownFileName));
+            MigrationScript.ValidateDirective(upScript, pair.UpFileName);
+            string? downScript = null;
+            if (pair.DownFileName is { } downFileName)
+            {
+                downScript = File.ReadAllText(Path.Combine(path, downFileName));
+                MigrationScript.ValidateDirective(downScript, downFileName);
+            }
             migrations.Add(new Migration(
                 pair.Version, pair.Name, upScript, downScript, MigrationChecksum.Compute(upScript)));
         }

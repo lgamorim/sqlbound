@@ -14,29 +14,44 @@ public sealed class MySqlMigrationLedger : IMigrationLedger
 {
     private const string TableName = "_sqlbound_migrations";
 
-    // GET_LOCK names are server-wide and at most 64 characters, so the name carries a hash of the
-    // current database: 20 + 40 characters.
-    private const string LockName = "CONCAT('_sqlbound_migrations.', SHA1(DATABASE()))";
+    // GET_LOCK waits up to this many seconds: a year, as MariaDB does not take MySQL's -1 for "forever".
+    private const int LockWaitSeconds = 31_536_000;
 
     /// <inheritdoc />
     public bool SupportsTransactionalDdl => false;
+
+    /// <inheritdoc />
+    public bool CommandTimeoutLimitsExecution => true;
 
     /// <inheritdoc />
     /// <remarks>A <c>GET_LOCK</c> user lock, named for the current database.</remarks>
     public async Task<IAsyncDisposable> AcquireLockAsync(DbConnection connection, CancellationToken cancellationToken)
     {
         var mySqlConnection = AsMySqlConnection(connection);
+
+        // GET_LOCK names are server-wide and at most 64 characters, so the name carries a hash of
+        // the current database: 21 + 40 characters. It is read once, so the lock is released by the
+        // same name even if a script runs USE.
+        string lockName;
+        await using (var nameCommand = mySqlConnection.CreateCommand())
+        {
+            nameCommand.CommandText = "SELECT CONCAT('_sqlbound_migrations.', SHA1(DATABASE()));";
+            lockName = await nameCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string
+                ?? throw new MigrationLockException(
+                    "Could not take the migration lock: the connection selects no database.");
+        }
+
         await using var command = mySqlConnection.CreateCommand();
-        // With no database selected the name would be NULL, which GET_LOCK rejects with an unclear error.
-        command.CommandText = $"SELECT IF(DATABASE() IS NULL, NULL, GET_LOCK({LockName}, -1));";
+        command.CommandText = "SELECT GET_LOCK(@name, @timeout);";
         command.CommandTimeout = 0; // Wait as long as the holder needs; the token cancels.
+        command.Parameters.AddWithValue("@name", lockName);
+        command.Parameters.AddWithValue("@timeout", LockWaitSeconds);
         var granted = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
 
-        // 1 means granted; NULL means no database is selected, or an error.
+        // 1 means granted; 0 means the year-long wait ran out, and NULL an error.
         return granted is not (null or DBNull) && Convert.ToInt64(granted, System.Globalization.CultureInfo.InvariantCulture) == 1
-            ? new UserLock(mySqlConnection)
-            : throw new InvalidOperationException(
-                "Could not take the migration lock: GET_LOCK failed. Does the connection select a database?");
+            ? new UserLock(mySqlConnection, lockName)
+            : throw new MigrationLockException($"Could not take the migration lock: GET_LOCK returned {granted ?? "NULL"}.");
     }
 
     /// <inheritdoc />
@@ -125,12 +140,13 @@ public sealed class MySqlMigrationLedger : IMigrationLedger
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private sealed class UserLock(MySqlConnection connection) : IAsyncDisposable
+    private sealed class UserLock(MySqlConnection connection, string lockName) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
             await using var command = connection.CreateCommand();
-            command.CommandText = $"DO RELEASE_LOCK({LockName});";
+            command.CommandText = "DO RELEASE_LOCK(@name);";
+            command.Parameters.AddWithValue("@name", lockName);
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
         }
     }

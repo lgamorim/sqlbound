@@ -71,7 +71,9 @@ internal static class MigrateCommand
         var connectionOption = ConnectionOption();
         var commandTimeoutOption = CommandTimeoutOption();
 
-        var runCommand = new Command("run", "Apply all pending migrations, each in its own transaction.")
+        var runCommand = new Command(
+            "run",
+            "Apply all pending migrations, each in its own transaction where the provider and the script allow one.")
         {
             migrationsOption,
             connectionOption,

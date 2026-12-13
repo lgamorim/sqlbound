@@ -21,6 +21,9 @@ public sealed class NpgsqlMigrationLedger : IMigrationLedger
     public bool SupportsTransactionalDdl => true;
 
     /// <inheritdoc />
+    public bool CommandTimeoutLimitsExecution => true;
+
+    /// <inheritdoc />
     /// <remarks>A session-level <c>pg_advisory_lock</c>, scoped to the current database.</remarks>
     public async Task<IAsyncDisposable> AcquireLockAsync(DbConnection connection, CancellationToken cancellationToken)
     {

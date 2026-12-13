@@ -51,7 +51,7 @@ public sealed class MigrationReverterTests
     {
         var target = MigrationReverter.Plan([Migration(1, checksum: "edited"), Migration(2)], [Applied(1), Applied(2)]);
 
-        Assert.Equal(2, target!.Version);
+        Assert.Equal(2, target!.Version); // A null target fails the test here, as a NullReferenceException.
     }
 
     private static Migration Migration(long version, string checksum = "checksum") =>

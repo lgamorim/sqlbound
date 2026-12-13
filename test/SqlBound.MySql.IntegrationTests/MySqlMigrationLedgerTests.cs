@@ -197,7 +197,7 @@ public sealed class MySqlMigrationLedgerTests(MySqlFixture fixture)
         await using var connection = new MySqlConnection(builder.ConnectionString);
         await connection.OpenAsync(Token);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        var exception = await Assert.ThrowsAsync<MigrationLockException>(
             () => new MySqlMigrationLedger().AcquireLockAsync(connection, Token));
 
         Assert.Contains("database", exception.Message);

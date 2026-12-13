@@ -97,14 +97,20 @@ dotnet sqlbound migrate run
   [ADR 0007](adr/0007-mysql-migrations-not-transactional.md).
 - Scripts run with **no command timeout**, so a long `CREATE INDEX` is never cut off.
   `--command-timeout <seconds>` fails a migration whose script runs longer; it is rolled back as
-  any other failure.
+  any other failure. **SQLite** is the exception: its driver's timeout bounds only how long a
+  command waits for another connection's lock, never how long it runs. So a SQLite script keeps
+  the connection's own timeout (`Default Timeout`, 30 seconds unless set), and there
+  `--command-timeout` sets only that wait.
 - Runs **take turns**: `run` and `revert` hold a database-wide lock for their whole duration
   (`sp_getapplock` on SQL Server, `pg_advisory_lock` on PostgreSQL, `GET_LOCK` on MySQL), so a
   second concurrent run waits, then reads the ledger and applies only what is still pending. The
-  lock belongs to the session, so a run that crashes releases it. SQLite has no such lock: each
-  migration's transaction takes SQLite's write lock, so a concurrent run fails and rolls back
-  rather than applying a migration twice, but a script that opts out of its transaction is not
-  protected.
+  lock belongs to the session, so a run that crashes releases it. The wait is silent and has no
+  limit: a run that seems stuck before its first migration may be waiting for another one. The
+  lock needs a session of its own, so run migrations on a direct connection, not through a pooler
+  that hands each transaction a different server connection (PgBouncer in `transaction` mode).
+  SQLite has no such lock: each migration's transaction takes SQLite's write lock, so a concurrent
+  run fails and rolls back rather than applying a migration twice, but a script that opts out of
+  its transaction is not protected.
 - `run` refuses to proceed on two inconsistencies: an already-applied migration whose up-script has
   been **edited** (checksum drift), and a **pending migration ordered before** one already applied
   (a late-merged branch). Fix the directory rather than the database.
@@ -123,10 +129,20 @@ CREATE INDEX CONCURRENTLY ix_items_name ON items (name);
 ```
 
 The header applies to the file it heads, so an up-script and its down-script opt out separately.
-Such a script behaves as every MySQL migration does: if it fails partway, the statements that ran
-stay and no ledger row is written, so keep it to the statement that needs it and put the rest of
-the change in a migration of its own. Changing the header changes the up-script's checksum, like
-any other edit.
+Such a script behaves as every MySQL migration does: if it fails partway, what it changed before
+the failure stays and no ledger row is written. Keep it to **one statement**, the one that needs
+it, and put the rest of the change in a migration of its own, because the providers handle several
+statements differently:
+
+- **PostgreSQL** runs a script of several statements as one implicit transaction, so two
+  `CREATE INDEX CONCURRENTLY` statements in one script still fail, as inside a transaction.
+- **SQL Server** carries on past most failing statements: the ones after it run too, unless the
+  script begins with `SET XACT_ABORT ON;`.
+
+Changing the header changes the up-script's checksum, like any other edit. A first line that looks
+like a misspelt directive, a comment naming `sqlbound` and a colon such as
+`--sqlbound:no-transaction` or `-- sqlbound: notransaction`, is rejected when the directory loads,
+rather than silently running the script in a transaction.
 
 > **Batch separators.** Each script runs as a single command; SQL Server's `GO` separator is **not**
 > supported, so a migration needing multiple batches (e.g. `CREATE PROCEDURE` followed by more SQL)

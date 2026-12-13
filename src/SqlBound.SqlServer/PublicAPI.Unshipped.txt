@@ -14,3 +14,4 @@ SqlBound.SqlServer.SqlServerQueryDescriber
 SqlBound.SqlServer.SqlServerQueryDescriber.DescribeAsync(System.Data.Common.DbConnection! connection, string! commandText, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SqlBound.Introspection.QueryDescription!>!
 SqlBound.SqlServer.SqlServerQueryDescriber.SqlServerQueryDescriber() -> void
 SqlBound.SqlServer.SqlServerMigrationLedger.AcquireLockAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.IAsyncDisposable!>!
+SqlBound.SqlServer.SqlServerMigrationLedger.CommandTimeoutLimitsExecution.get -> bool

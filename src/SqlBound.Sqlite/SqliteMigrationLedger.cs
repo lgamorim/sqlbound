@@ -18,6 +18,10 @@ public sealed class SqliteMigrationLedger : IMigrationLedger
     public bool SupportsTransactionalDdl => true;
 
     /// <inheritdoc />
+    /// <remarks>Microsoft.Data.Sqlite's timeout bounds only the wait for a busy or locked database.</remarks>
+    public bool CommandTimeoutLimitsExecution => false;
+
+    /// <inheritdoc />
     /// <remarks>
     /// Takes no lock: SQLite has none a connection can hold across transactions. Each migration's
     /// transaction takes the database's write lock as it begins, so two runs still take turns per

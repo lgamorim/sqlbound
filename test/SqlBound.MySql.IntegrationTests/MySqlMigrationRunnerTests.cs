@@ -56,6 +56,32 @@ public sealed class MySqlMigrationRunnerTests(MySqlFixture fixture)
         Assert.Single(await ledger.GetAppliedAsync(first, Token));
     }
 
+    [Fact]
+    public async Task Should_ReleaseTheLock_When_AScriptChangesTheDatabase()
+    {
+        await using (var reset = await ResetAsync("my_use"))
+        {
+        }
+
+        var builder = new MySqlConnectionStringBuilder(fixture.GetConnectionString()) { UserID = "root" };
+        await using var connection = new MySqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "CREATE DATABASE IF NOT EXISTS sqlbound_other;";
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        var ledger = new MySqlMigrationLedger();
+        // The ledger write then fails, as the ledger is not in sqlbound_other, and the lock must still be released.
+        var migration = new Migration(20260712100000, "use", "USE sqlbound_other;", null, "use".PadRight(64, '0'));
+        await Assert.ThrowsAsync<MigrationExecutionException>(
+            () => MigrationRunner.RunAsync(connection, ledger, [migration], TimeProvider.System, Token));
+
+        await using var other = await fixture.OpenConnectionAsync();
+        await using var acquired = await ledger.AcquireLockAsync(other, Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<MySqlConnection> ResetAsync(string table)

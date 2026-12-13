@@ -66,6 +66,35 @@ public sealed class MigrationDirectoryTests : IDisposable
         Assert.Contains("[A-Za-z0-9_]", exception.Message);
     }
 
+    [Theory]
+    [InlineData("--sqlbound:no-transaction")]
+    [InlineData("-- SQLBOUND:no-transaction")]
+    [InlineData("-- sqlbound: no-transaction")]
+    [InlineData("-- sqlbound :no-transaction")]
+    [InlineData("-- sqlbound:notransaction")]
+    [InlineData("-- sqlbound:no-transactions")]
+    public void Should_Throw_When_AScriptStartsWithAnUnknownSqlboundDirective(string firstLine)
+    {
+        Write("20260712143000_create_items.up.sql", "CREATE TABLE items (id int);");
+        Write("20260712143000_create_items.down.sql", $"{firstLine}\nDROP TABLE items;");
+
+        var exception = Assert.Throws<MigrationFormatException>(() => MigrationDirectory.Load(_directory));
+
+        Assert.Contains("20260712143000_create_items.down.sql", exception.Message);
+        Assert.Contains("-- sqlbound:no-transaction", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("-- sqlbound:no-transaction")]
+    [InlineData("-- sqlbound is the migration tool")]
+    [InlineData("-- created by sqlbound: see the docs")]
+    public void Should_Load_When_TheFirstLineIsTheHeaderOrAPlainComment(string firstLine)
+    {
+        Write("20260712143000_create_items.up.sql", $"{firstLine}\nCREATE TABLE items (id int);");
+
+        Assert.Single(MigrationDirectory.Load(_directory));
+    }
+
     [Fact]
     public void Should_ReturnEmpty_When_DirectoryHasNoMigrations()
     {

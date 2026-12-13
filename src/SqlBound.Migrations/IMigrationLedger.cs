@@ -20,15 +20,25 @@ public interface IMigrationLedger
     bool SupportsTransactionalDdl { get; }
 
     /// <summary>
-    /// Takes the database's migration lock, waiting while another connection holds it, so
-    /// concurrent runs and reverts take turns instead of applying a migration twice. The session
-    /// holds the lock: disposing the result releases it, and so does closing the connection, so a
-    /// run that crashes does not leave the database locked. The wait has no timeout; cancel the
-    /// token to stop waiting.
+    /// Whether a command's <see cref="DbCommand.CommandTimeout"/> limits how long it runs.
+    /// <see langword="true"/> for SQL Server, PostgreSQL, and MySQL, where the runner sets no
+    /// timeout on a script by default; <see langword="false"/> for SQLite, where it bounds only the
+    /// wait for another connection's lock, so the runner leaves the connection's own timeout.
+    /// </summary>
+    bool CommandTimeoutLimitsExecution { get; }
+
+    /// <summary>
+    /// Takes the database's migration lock where the provider has one, waiting while another
+    /// connection holds it, so concurrent runs and reverts take turns instead of applying a
+    /// migration twice. The session holds the lock: disposing the result releases it, and so does
+    /// closing the connection, so a run that crashes does not leave the database locked. The wait
+    /// has no timeout; cancel the token to stop waiting. A provider with no such lock, as SQLite,
+    /// returns at once and documents what protects it instead.
     /// </summary>
     /// <param name="connection">An open connection to the target database.</param>
     /// <param name="cancellationToken">A token to cancel the wait.</param>
     /// <returns>The held lock; dispose it to release the lock.</returns>
+    /// <exception cref="MigrationLockException">The lock cannot be taken.</exception>
     Task<IAsyncDisposable> AcquireLockAsync(DbConnection connection, CancellationToken cancellationToken);
 
     /// <summary>Creates the ledger table if it does not already exist. Idempotent.</summary>
