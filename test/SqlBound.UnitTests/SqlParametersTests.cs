@@ -35,6 +35,41 @@ public class SqlParametersTests
     }
 
     [Fact]
+    public void Should_RejectWrites_When_ItemsIsCastBackToAList()
+    {
+        var parameters = new SqlParameters(("id", 1));
+
+        Assert.Throws<NotSupportedException>(
+            () => ((IList<KeyValuePair<string, object>>)parameters.Items)[0] = new KeyValuePair<string, object>("id", 2));
+    }
+
+    [Theory]
+    [InlineData("id", "@id")]
+    [InlineData("@id", ":id")]
+    [InlineData("id", "$id")]
+    [InlineData("id", "?id")]
+    [InlineData("id", "ID")]
+    [InlineData("@Id", "id")]
+    public void Should_ThrowArgumentException_When_TwoNamesDifferOnlyByMarkerOrCase(string first, string second)
+    {
+        Assert.Throws<ArgumentException>(() => new SqlParameters((first, 1), (second, 2)));
+    }
+
+    [Fact]
+    public void Should_ThrowArgumentException_When_ANameIsOnlyAMarker()
+    {
+        Assert.Throws<ArgumentException>(() => new SqlParameters(("@", 1)));
+    }
+
+    [Fact]
+    public void Should_NormalizeToDBNull_When_ValueIsNullBinary()
+    {
+        var parameters = new SqlParameters(("data", SqlParameters.NullBinary));
+
+        Assert.Equal(DBNull.Value, parameters.Items[0].Value);
+    }
+
+    [Fact]
     public void Should_PreserveOrder_When_GivenMultipleParameters()
     {
         var parameters = new SqlParameters(("id", 1), ("name", "Ada"), ("active", true));

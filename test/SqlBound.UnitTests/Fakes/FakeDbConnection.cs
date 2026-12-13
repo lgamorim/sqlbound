@@ -14,6 +14,9 @@ internal sealed class FakeDbConnection : DbConnection
 
     public Exception? ExecuteException { get; set; }
 
+    /// <summary>When set, a command's <c>DisposeAsync</c> completes only when this task does.</summary>
+    public Task? DisposeGate { get; set; }
+
     public FakeDbCommand? LastCreatedCommand { get; private set; }
 
     [AllowNull]
@@ -44,6 +47,7 @@ internal sealed class FakeDbConnection : DbConnection
             ExecuteNonQueryResult = ExecuteNonQueryResult,
             ExecuteScalarResult = ExecuteScalarResult,
             ExceptionToThrow = ExecuteException,
+            DisposeGate = DisposeGate,
         };
 
         LastCreatedCommand = command;

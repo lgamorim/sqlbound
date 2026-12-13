@@ -25,6 +25,8 @@ internal sealed class FakeDbCommand : DbCommand
 
     public Exception? ExceptionToThrow { get; set; }
 
+    public Task? DisposeGate { get; set; }
+
     public CancellationToken ReceivedCancellationToken { get; private set; }
 
     protected override DbConnection? DbConnection { get; set; }
@@ -35,6 +37,12 @@ internal sealed class FakeDbCommand : DbCommand
 
     public override void Cancel()
     {
+    }
+
+    public override ValueTask DisposeAsync()
+    {
+        Dispose();
+        return DisposeGate is null ? ValueTask.CompletedTask : new ValueTask(DisposeGate);
     }
 
     public override int ExecuteNonQuery()

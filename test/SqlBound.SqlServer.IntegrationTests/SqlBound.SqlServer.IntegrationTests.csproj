@@ -6,6 +6,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SqlBound.SqlServer\SqlBound.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\SqlBound\SqlBound.csproj" />
+    <!-- Analyzer-only, as consumers get it, so generated methods run against a real SQL Server.
+         No .sqlbound/ folder here, so compile-time verification stays off. -->
+    <ProjectReference Include="..\..\src\SqlBound.Generators\SqlBound.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
