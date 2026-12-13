@@ -41,6 +41,54 @@ internal static class MigrationScript
         }
     }
 
+    /// <summary>
+    /// Whether the script holds anything but whitespace and comments: <c>--</c> and MySQL's <c>#</c>
+    /// line comments, ended by a line feed or a carriage return, and <c>/* */</c> block comments,
+    /// ended by their first <c>*/</c> as on SQLite and MySQL. A nested comment, which SQL Server and
+    /// PostgreSQL allow, then reads as SQL from its first <c>*/</c> on, so a down script that holds only
+    /// one counts as reversible. The down file <c>migrate add</c> writes holds only a
+    /// comment until it is filled in, and running it would revert nothing. A MySQL or MariaDB
+    /// executable comment (<c>/*! … */</c>, <c>/*M! … */</c>) counts as SQL. No statement starts
+    /// with <c>#</c> on any provider, so reading it as a comment cannot hide one.
+    /// </summary>
+    internal static bool HasSql(string script)
+    {
+        var index = 0;
+        while (index < script.Length)
+        {
+            if (char.IsWhiteSpace(script[index]))
+            {
+                index++;
+            }
+            else if (script[index] == '#' || StartsWith(script, index, "--"))
+            {
+                var end = script.IndexOfAny(['\n', '\r'], index);
+                index = end < 0 ? script.Length : end + 1;
+            }
+            else if (StartsWith(script, index, "/*") && !StartsWith(script, index, "/*!") && !StartsWith(script, index, "/*M!"))
+            {
+                index = EndOfBlockComment(script, index);
+            }
+            else
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The index after the block comment that opens at start: its first */, where SQLite and MySQL
+    // end it; the script's end when it is never closed.
+    private static int EndOfBlockComment(string script, int start)
+    {
+        var end = script.IndexOf("*/", start + 2, StringComparison.Ordinal);
+        return end < 0 ? script.Length : end + 2;
+    }
+
+    private static bool StartsWith(string script, int index, string value) =>
+        string.CompareOrdinal(script, index, value, 0, value.Length) == 0;
+
     private static string FirstLine(string script)
     {
         var end = script.IndexOf('\n', StringComparison.Ordinal);

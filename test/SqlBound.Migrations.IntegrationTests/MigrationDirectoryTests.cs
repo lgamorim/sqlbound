@@ -99,6 +99,21 @@ public sealed class MigrationDirectoryTests : IDisposable
         Assert.Single(MigrationDirectory.Load(_directory));
     }
 
+    [Theory]
+    [InlineData("020260712143000_create_items.down.sql")]
+    [InlineData("1_create_items.down.sql")]
+    [InlineData("202607121430000_create_items.down.sql")]
+    public void Should_Throw_When_AVersionIsNotFourteenDigits(string downFileName)
+    {
+        Write("20260712143000_create_items.up.sql", "CREATE TABLE items (id int);");
+        Write(downFileName, "DROP TABLE items;");
+
+        var exception = Assert.Throws<MigrationFormatException>(() => MigrationDirectory.Load(_directory));
+
+        Assert.Contains(downFileName, exception.Message);
+        Assert.Contains("14-digit", exception.Message);
+    }
+
     [Fact]
     public void Should_ReturnEmpty_When_DirectoryHasNoMigrations()
     {

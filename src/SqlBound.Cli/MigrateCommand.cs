@@ -82,6 +82,7 @@ internal static class MigrateCommand
         runCommand.SetAction((parseResult, cancellationToken) => MigrationCli.ExecuteAsync(
             parseResult.GetValue(connectionOption),
             ResolveDirectory(parseResult.GetValue(migrationsOption)),
+            createDatabase: true,
             async (connection, ledger, migrations) =>
             {
                 var applied = await (parseResult.GetValue(commandTimeoutOption) is { } seconds
@@ -123,6 +124,7 @@ internal static class MigrateCommand
         revertCommand.SetAction((parseResult, cancellationToken) => MigrationCli.ExecuteAsync(
             parseResult.GetValue(connectionOption),
             ResolveDirectory(parseResult.GetValue(migrationsOption)),
+            createDatabase: false,
             async (connection, ledger, migrations) =>
             {
                 var reverted = await (parseResult.GetValue(commandTimeoutOption) is { } seconds
@@ -144,7 +146,7 @@ internal static class MigrateCommand
         var migrationsOption = MigrationsOption();
         var connectionOption = ConnectionOption();
 
-        var statusCommand = new Command("status", "Show each migration's state: applied, pending, drifted, or missing.")
+        var statusCommand = new Command("status", "Show each migration's state: applied, pending, out of order, drifted, or missing.")
         {
             migrationsOption,
             connectionOption,
@@ -152,6 +154,7 @@ internal static class MigrateCommand
         statusCommand.SetAction((parseResult, cancellationToken) => MigrationCli.ExecuteAsync(
             parseResult.GetValue(connectionOption),
             ResolveDirectory(parseResult.GetValue(migrationsOption)),
+            createDatabase: false,
             async (connection, ledger, migrations) =>
             {
                 var report = await MigrationRunner
@@ -169,7 +172,7 @@ internal static class MigrateCommand
                         ? $"  {when:yyyy-MM-dd HH:mm:ss}Z"
                         : string.Empty;
                     Console.Out.WriteLine(
-                        $"{status.Version}_{status.Name}  {status.State.ToString().ToLowerInvariant()}{appliedOn}");
+                        $"{status.Version}_{status.Name}  {StateLabel(status.State)}{appliedOn}");
                 }
 
                 return 0;
@@ -178,6 +181,13 @@ internal static class MigrateCommand
 
         return statusCommand;
     }
+
+    /// <summary>The word <c>status</c> prints for a state.</summary>
+    internal static string StateLabel(MigrationState state) => state switch
+    {
+        MigrationState.OutOfOrder => "out of order",
+        _ => state.ToString().ToLowerInvariant(),
+    };
 
     private static Option<string?> MigrationsOption() =>
         new("--migrations") { Description = "The migrations directory (default: ./migrations)." };

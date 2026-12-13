@@ -89,7 +89,7 @@ whole lifecycle:
 ```bash
 dotnet sqlbound migrate add "create items"   # scaffold a timestamped up/down pair
 dotnet sqlbound migrate run                   # apply every pending migration, in order
-dotnet sqlbound migrate status                # applied / pending / drifted / missing
+dotnet sqlbound migrate status                # applied / pending / out of order / drifted / missing
 dotnet sqlbound migrate revert                # roll back the most recent migration
 dotnet sqlbound database create               # create or drop the target database
 ```

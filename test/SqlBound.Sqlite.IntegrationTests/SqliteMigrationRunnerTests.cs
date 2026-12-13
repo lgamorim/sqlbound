@@ -193,6 +193,40 @@ public sealed class SqliteMigrationRunnerTests : IDisposable
                 .WaitAsync(TimeSpan.FromSeconds(15), Token));
     }
 
+    [Fact]
+    public async Task Should_ReportOutOfOrder_When_APendingMigrationIsOlderThanAnAppliedOne()
+    {
+        await using var connection = await OpenAsync();
+        var first = new Migration(20260712100000, "first", "CREATE TABLE first (id int);", null, Checksum("1"));
+        var late = new Migration(20260712110000, "late", "CREATE TABLE late (id int);", null, Checksum("2"));
+        var third = new Migration(20260712120000, "third", "CREATE TABLE third (id int);", null, Checksum("3"));
+        var fourth = new Migration(20260712130000, "fourth", "CREATE TABLE fourth (id int);", null, Checksum("4"));
+        await MigrationRunner.RunAsync(connection, new SqliteMigrationLedger(), [first, third], TimeProvider.System, Token);
+
+        var report = await MigrationRunner.StatusAsync(connection, new SqliteMigrationLedger(), [first, late, third, fourth], Token);
+
+        Assert.Equal(
+            [MigrationState.Applied, MigrationState.OutOfOrder, MigrationState.Applied, MigrationState.Pending],
+            report.Select(status => status.State));
+    }
+
+    [Fact]
+    public async Task Should_RefuseTheRevert_When_TheDownScriptHasOnlyComments()
+    {
+        await using var connection = await OpenAsync();
+        var migration = new Migration(
+            20260712100000, "create", "CREATE TABLE created (id int);",
+            "-- Migration: 20260712100000_create (down)\n-- Write the SQL that reverses this migration below.\n",
+            Checksum("c"));
+        await MigrationRunner.RunAsync(connection, new SqliteMigrationLedger(), [migration], TimeProvider.System, Token);
+
+        var exception = await Assert.ThrowsAsync<MigrationInconsistencyException>(
+            () => MigrationRunner.RevertAsync(connection, new SqliteMigrationLedger(), [migration], Token));
+
+        Assert.Contains("down script has no SQL", exception.Message);
+        Assert.Single(await new SqliteMigrationLedger().GetAppliedAsync(connection, Token));
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private async Task<SqliteConnection> OpenAsync()

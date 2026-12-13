@@ -69,3 +69,4 @@ SqlBound.Migrations.IMigrationLedger.AcquireLockAsync(System.Data.Common.DbConne
 SqlBound.Migrations.IMigrationLedger.CommandTimeoutLimitsExecution.get -> bool
 SqlBound.Migrations.MigrationLockException
 SqlBound.Migrations.MigrationLockException.MigrationLockException(string! message) -> void
+SqlBound.Migrations.MigrationState.OutOfOrder = 4 -> SqlBound.Migrations.MigrationState

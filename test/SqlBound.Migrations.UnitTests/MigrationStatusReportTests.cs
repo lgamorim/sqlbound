@@ -39,6 +39,16 @@ public sealed class MigrationStatusReportTests
         Assert.Equal([1, 2, 3], report.Select(status => status.Version));
     }
 
+    [Fact]
+    public void Should_ClassifyOutOfOrder_When_APendingMigrationIsOlderThanTheNewestApplied()
+    {
+        var report = MigrationStatusReport.Build([Migration(1), Migration(2), Migration(3), Migration(4)], [Applied(1), Applied(3)]);
+
+        Assert.Equal(
+            [MigrationState.Applied, MigrationState.OutOfOrder, MigrationState.Applied, MigrationState.Pending],
+            report.Select(status => status.State));
+    }
+
     private static Migration Migration(long version, string checksum = "checksum") =>
         new(version, $"m{version}", $"-- up {version}", $"-- down {version}", checksum);
 

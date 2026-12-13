@@ -65,6 +65,16 @@ public sealed class MigrationPairingTests
 
         Assert.Contains("200", exception.Message);
         Assert.Contains("[A-Za-z0-9_]", exception.Message);
+        Assert.Contains("14-digit", exception.Message);
+    }
+
+    [Fact]
+    public void Should_Throw_When_AVersionHasALeadingZero()
+    {
+        var exception = Assert.Throws<MigrationFormatException>(() => MigrationPairing.Pair(
+            ["20260712143000_create_items.up.sql", "020260712143000_create_items.down.sql"]));
+
+        Assert.Contains("020260712143000_create_items.down.sql", exception.Message);
     }
 
     [Fact]

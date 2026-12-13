@@ -35,6 +35,16 @@ public sealed class MigrationFileNameTests
         Assert.False(MigrationFileName.TryParse(fileName, out _));
     }
 
+    [Theory]
+    [InlineData("020260712143000_create_items.down.sql")]
+    [InlineData("2026071214300_create_items.up.sql")]
+    [InlineData("202607121430000_create_items.up.sql")]
+    [InlineData("1_create_items.up.sql")]
+    public void Should_ReturnFalse_When_TheVersionIsNotFourteenDigits(string fileName)
+    {
+        Assert.False(MigrationFileName.TryParse(fileName, out _));
+    }
+
     [Fact]
     public void Should_ParseDirectionDown_When_DownFile()
     {

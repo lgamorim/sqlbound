@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `MigrationState.OutOfOrder`: `migrate status` reports a migration that is
+  not applied but older than one that is as `out of order`, since `migrate
+  run` refuses to apply it. It used to show as `pending`.
 - `migrate run --command-timeout <seconds>` and `migrate revert
   --command-timeout <seconds>`, and `MigrationRunner.RunAsync` and
   `RevertAsync` overloads taking a `TimeSpan commandTimeout`, fail a
@@ -132,6 +135,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `migrate add` never wrote, no longer loads: rename the file and keep its
   version, since the ledger matches applied migrations by version and
   checksum. `migrate add` cuts a longer slug to 200 characters.
+- A migration version is exactly 14 digits, the `yyyyMMddHHmmss` ADR 0006
+  specifies. Loading the migrations directory rejects any other length,
+  naming the rule: a leading zero, as in `020260712143000_x.down.sql`, used to
+  pair that file silently with `20260712143000_x.up.sql`. A directory with a
+  version of any other length, which `migrate add` never wrote, no longer
+  loads. The ledger matches applied migrations by the version's number:
+  - A shorter version keeps its number when padded with leading zeros to 14
+    digits (`1_init.up.sql` becomes `00000000000001_init.up.sql`).
+  - A longer version keeps its number only when its extra digits are leading
+    zeros, which can be dropped (`020260712143000` becomes `20260712143000`).
+    Any other longer version must be renamed to a new 14-digit one. If the
+    migration is already applied, set the `version` of its row in
+    `_sqlbound_migrations` to the new number; otherwise `migrate status`
+    reports the old version as missing and the renamed one as out of order,
+    and `migrate run` refuses to apply it.
+- A down script holding only comments and whitespace, as `migrate add` writes
+  it, makes the migration irreversible (`Migration.IsReversible` is `false`),
+  so `migrate revert` refuses it, saying it has no SQL. Before, revert ran the
+  comment, removed the ledger row and left the schema as it was, so the next
+  `migrate run` failed.
 - An `IMigrationLedger` implementation's `GetAppliedAsync` must return empty
   when its table does not exist: `MigrationRunner.StatusAsync` and
   `RevertAsync` no longer call `EnsureCreatedAsync` first.
@@ -148,6 +171,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Two `migrate add`s in the same second no longer give two migrations one
+  version, after which the directory would not load. A new migration's
+  version is the current second, or the second after the newest migration in
+  the directory when that one is as new or newer. When no timestamp can follow
+  the newest version (`99991231235959`, or 14 digits that are not a time),
+  `migrate add` fails, naming that file.
+- `migrate status` and `migrate revert` on SQLite no longer create an empty
+  database file when the file does not exist; they fail to connect, as on the
+  other providers, and so does a `file:` URI. Only a URI that sets its own
+  `mode=` is opened as written, so that mode decides.
 - Two concurrent `migrate run`s no longer apply the same migration twice:
   the second waits for the first, then applies only what is still pending.
   Before, on SQL Server, PostgreSQL and MySQL, both planned the same

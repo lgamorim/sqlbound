@@ -16,6 +16,8 @@ internal static class MigrationStatusReport
     {
         var migrationsByVersion = migrations.ToDictionary(migration => migration.Version);
         var appliedByVersion = applied.ToDictionary(row => row.Version);
+        // As MigrationPlan judges it: a pending migration older than the newest applied one cannot run.
+        var newestApplied = applied.Count == 0 ? long.MinValue : applied.Max(row => row.Version);
 
         var report = new List<MigrationStatus>();
         foreach (var version in migrationsByVersion.Keys.Union(appliedByVersion.Keys).OrderBy(version => version))
@@ -34,7 +36,11 @@ internal static class MigrationStatusReport
                         migration.Checksum == appliedRow.Checksum ? MigrationState.Applied : MigrationState.Drifted,
                         appliedRow.AppliedOnUtc),
                 (not null, null) =>
-                    new MigrationStatus(version, migration.Name, MigrationState.Pending, null),
+                    new MigrationStatus(
+                        version,
+                        migration.Name,
+                        version < newestApplied ? MigrationState.OutOfOrder : MigrationState.Pending,
+                        null),
                 (null, null) =>
                     throw new InvalidOperationException($"Version {version} is in neither collection."),
             });

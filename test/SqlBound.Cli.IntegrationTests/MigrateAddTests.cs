@@ -1,3 +1,5 @@
+using SqlBound.Migrations;
+
 namespace SqlBound.Cli.IntegrationTests;
 
 /// <summary>
@@ -64,13 +66,55 @@ public sealed class MigrateAddTests : IDisposable
             () => MigrationScaffolder.Create(_directory, "!!!", reversible: true, FixedClock));
     }
 
-    [Fact]
-    public void Should_ThrowInvalidOperationException_When_MigrationAlreadyExistsForThatSecond()
+    [Theory]
+    [InlineData("create items")]
+    [InlineData("create orders")]
+    public void Should_UseTheNextSecond_When_AMigrationAlreadyHasThisSecondsVersion(string secondName)
     {
         MigrationScaffolder.Create(_directory, "create items", reversible: true, FixedClock);
 
-        Assert.Throws<InvalidOperationException>(
-            () => MigrationScaffolder.Create(_directory, "create items", reversible: true, FixedClock));
+        var created = MigrationScaffolder.Create(_directory, secondName, reversible: true, FixedClock);
+
+        Assert.StartsWith("20260712143001_", Path.GetFileName(created[0]));
+        Assert.Equal(2, MigrationDirectory.Load(_directory).Count);
+    }
+
+    [Fact]
+    public void Should_UseTheSecondAfterTheNewest_When_AMigrationIsNewerThanTheClock()
+    {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(Path.Combine(_directory, "20260712145959_from_a_fast_clock.up.sql"), "SELECT 1;");
+
+        var created = MigrationScaffolder.Create(_directory, "create items", reversible: false, FixedClock);
+
+        Assert.Equal(Path.Combine(_directory, "20260712150000_create_items.up.sql"), Assert.Single(created));
+    }
+
+    [Theory]
+    [InlineData("20261301000000_month_thirteen.up.sql")]
+    [InlineData("99999999999999_last.up.sql")]
+    [InlineData("99991231235959_last_second.up.sql")]
+    public void Should_Throw_When_NoTimestampFollowsTheNewestVersion(string newestFile)
+    {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(Path.Combine(_directory, newestFile), "SELECT 1;");
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => MigrationScaffolder.Create(_directory, "create items", reversible: false, FixedClock));
+
+        Assert.Contains(newestFile, exception.Message);
+        Assert.Single(Directory.EnumerateFiles(_directory));
+    }
+
+    [Fact]
+    public void Should_UseTheClock_When_EveryMigrationIsOlder()
+    {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(Path.Combine(_directory, "20260712142959_older.up.sql"), "SELECT 1;");
+
+        var created = MigrationScaffolder.Create(_directory, "create items", reversible: false, FixedClock);
+
+        Assert.Equal(Path.Combine(_directory, "20260712143000_create_items.up.sql"), Assert.Single(created));
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider

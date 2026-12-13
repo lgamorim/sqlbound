@@ -2,7 +2,8 @@ namespace SqlBound.Migrations;
 
 /// <summary>
 /// A parsed migration file name of the form <c>{version}_{name}.up.sql</c> or
-/// <c>{version}_{name}.down.sql</c>, where <c>version</c> is an all-digit timestamp and
+/// <c>{version}_{name}.down.sql</c>, where <c>version</c> is a 14-digit UTC timestamp
+/// (<c>yyyyMMddHHmmss</c>, as ADR 0006 specifies; the fixed length gives each version one spelling) and
 /// <c>name</c> is the migration's slug: characters of <c>[A-Za-z0-9_]</c>, as ADR 0006 specifies,
 /// and 1 to <see cref="Migration.MaxNameLength"/> of them, so it fits every ledger's name column.
 /// </summary>
@@ -10,6 +11,9 @@ internal readonly record struct MigrationFileName(long Version, string Name, Mig
 {
     private const string UpSuffix = ".up.sql";
     private const string DownSuffix = ".down.sql";
+
+    /// <summary>The number of digits in a version: <c>yyyyMMddHHmmss</c>.</summary>
+    public const int VersionLength = 14;
 
     /// <summary>Whether <paramref name="name"/> is 1 to <see cref="Migration.MaxNameLength"/> characters of <c>[A-Za-z0-9_]</c>.</summary>
     public static bool IsValidName(string name) =>
@@ -53,7 +57,9 @@ internal readonly record struct MigrationFileName(long Version, string Name, Mig
         }
 
         var versionText = stem[..separator];
-        if (!versionText.All(char.IsAsciiDigit) || !long.TryParse(versionText, out var version))
+        if (versionText.Length != VersionLength
+            || !versionText.All(char.IsAsciiDigit)
+            || !long.TryParse(versionText, out var version))
         {
             return false;
         }

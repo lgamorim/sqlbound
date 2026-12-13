@@ -8,7 +8,11 @@ namespace SqlBound.Migrations;
 /// <param name="Name">The migration's name slug: 1 to <see cref="MaxNameLength"/> characters of
 /// <c>[A-Za-z0-9_]</c>, which every provider's ledger can store.</param>
 /// <param name="UpScript">The forward script that <c>migrate run</c> applies.</param>
-/// <param name="DownScript">The rollback script, or <see langword="null"/> when the migration is irreversible.</param>
+/// <param name="DownScript">
+/// The rollback script, or <see langword="null"/> when the migration has none. A script holding only
+/// comments and whitespace, as <c>migrate add</c> writes it, leaves the migration irreversible; see
+/// <see cref="IsReversible"/> for what counts as a comment.
+/// </param>
 /// <param name="Checksum">The SHA-256 checksum of the up-script, as stored in the ledger.</param>
 public sealed record Migration(long Version, string Name, string UpScript, string? DownScript, string Checksum)
 {
@@ -31,8 +35,15 @@ public sealed record Migration(long Version, string Name, string UpScript, strin
         init => _name = ValidName(value);
     }
 
-    /// <summary>Whether the migration ships a rollback script and can therefore be reverted.</summary>
-    public bool IsReversible => DownScript is not null;
+    /// <summary>
+    /// Whether the migration ships a rollback script with SQL in it, beyond comments and whitespace,
+    /// and can therefore be reverted. Comments are <c>--</c> and <c>#</c> line comments and
+    /// <c>/* */</c> block comments, a block comment ending at its first <c>*/</c> as on SQLite and
+    /// MySQL. A nested block comment, which SQL Server and PostgreSQL allow, therefore reads as SQL
+    /// from its first <c>*/</c> on: a down script holding only one counts as reversible. MySQL and
+    /// MariaDB executable comments (<c>/*! */</c>, <c>/*M! */</c>) count as SQL.
+    /// </summary>
+    public bool IsReversible => DownScript is not null && MigrationScript.HasSql(DownScript);
 
     private static string ValidName(string name)
     {
