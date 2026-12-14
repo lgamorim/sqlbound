@@ -35,7 +35,15 @@ Some changes break code, builds or files that worked with `1.0.0-rc.1`:
   - snapshots prepared from CRLF text need `prepare` re-run once;
   - `prepare` now stops with exit 1 on a query it cannot read, or on a
     snapshot folder prepared for another provider, where it used to succeed;
-  - `SqlParameters.Items` can no longer be cast back to an array or list.
+  - `SqlParameters.Items` can no longer be cast back to an array or list;
+  - `migrate status` and `migrate revert` on SQLite fail to connect when the
+    database file does not exist, where they used to create an empty one;
+  - `database create` and `drop` refuse an in-memory database, a non-empty
+    file that is not a SQLite database, and a SQL Server or PostgreSQL name
+    longer than the server can create;
+  - `MySqlQueryDescriber.DescribeAsync` throws `InvalidOperationException` on
+    a connection with a transaction in progress, and reports a describe error
+    for `IgnorePrepare=true` and for a `SELECT` that would write.
 - Under Added: a migration script whose first line names `sqlbound` and a
   colon but is not the `-- sqlbound:no-transaction` header stops the
   directory loading.
