@@ -76,7 +76,8 @@ jobs:
 
       - name: Publish to nuget.org
         # Gate: only a manual workflow_dispatch with publish=true reaches this step.
-        # Tag pushes stop after packing. Publishing 1.0.0 is an opt-in maintainer action.
+        # Tag pushes stop after packing. Publishing any release, candidates included,
+        # is an opt-in maintainer action.
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         run: >
           dotnet nuget push "artifacts/*.nupkg"

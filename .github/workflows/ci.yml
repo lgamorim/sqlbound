@@ -42,8 +42,8 @@ jobs:
         run: dotnet restore
 
       - name: Verify formatting
-        # Formatting is source-level and OS-independent; checking once avoids
-        # line-ending false positives on Windows checkouts.
+        # Formatting is source-level and the same on every OS (.gitattributes
+        # checks out LF everywhere), so one check is enough.
         if: matrix.os == 'ubuntu-latest'
         run: dotnet format --verify-no-changes
 
@@ -64,9 +64,9 @@ jobs:
         run: dotnet pack --configuration Release --no-build --output artifacts
 
       - name: Upload NuGet artifacts
-        # Packages are OS-independent; one leg uploads (v7 artifact names must
-        # be unique across a matrix). Pack itself still runs on every OS so
-        # platform-specific packaging bugs surface.
+        # Packages are OS-independent; one leg uploads (upload-artifact needs
+        # artifact names unique across a matrix). Pack itself still runs on
+        # every OS so platform-specific packaging bugs surface.
         if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v7
         with:

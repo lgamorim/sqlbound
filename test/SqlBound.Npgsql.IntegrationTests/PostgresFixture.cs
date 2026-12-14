@@ -86,7 +86,7 @@ public sealed class PostgresFixture : IAsyncLifetime
                     "The Postgres container is required in CI.", _startupFailure);
             }
 
-            Assert.Skip($"Postgres container unavailable (is Docker running?): {_startupFailure?.Message}");
+            Assert.Skip($"Postgres container unavailable (is Docker running, with Linux containers?): {_startupFailure?.Message}");
         }
 
         return _container.GetConnectionString();

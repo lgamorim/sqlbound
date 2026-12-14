@@ -7,7 +7,7 @@ name: Nightly Audit
 # to the advisory itself rather than to whoever happens to merge next.
 on:
   schedule:
-    # 03:00 UTC, before the working day starts in any contributor timezone.
+    # Daily at 03:00 UTC.
     - cron: '0 3 * * *'
   workflow_dispatch:
 

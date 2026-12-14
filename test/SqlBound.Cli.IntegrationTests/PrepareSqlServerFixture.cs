@@ -58,7 +58,7 @@ public sealed class PrepareSqlServerFixture : IAsyncLifetime
                     "The SQL Server container is required in CI.", _startupFailure);
             }
 
-            Assert.Skip($"SQL Server container unavailable (is Docker running?): {_startupFailure?.Message}");
+            Assert.Skip($"SQL Server container unavailable (is Docker running, with Linux containers?): {_startupFailure?.Message}");
         }
 
         return _container.GetConnectionString();
