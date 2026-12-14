@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-14
+
+Second release candidate for 1.0 (Phase 6). It lands what a retroactive
+review of the project's first 23 pull requests found must be fixed before a
+candidate has real consumers:
+
+- The verification analyzer reports in real builds, and `prepare` and the
+  analyzer agree on which queries exist and on their snapshot keys.
+- `prepare` against MySQL no longer runs the statements it describes.
+- `database create` and `drop` act only on what they name, and `drop` asks
+  first.
+- `FetchScalarAsync<T>` converts by fixed rules, and NULL parameters are
+  typed.
+- The migration engine:
+  - locks against concurrent runs, with no command timeout unless asked;
+  - lets a script opt out of its transaction;
+  - keeps a read-only, UTC ledger bounded by its schema;
+  - gives migration files one unambiguous version.
+
+Several changes break code or files written for `1.0.0-rc.1`: they are listed
+under Changed and Removed.
+
 ### Added
 
 - `MigrationState.OutOfOrder`: `migrate status` reports a migration that is
@@ -440,7 +462,8 @@ Phase 1 — Bedrock (M1–M3).
 - Solution skeleton and CI, the `System.Data.Common`-based execution core, and
   the Dapper-coexistence sample that doubles as a permanent CI regression test.
 
-[Unreleased]: https://github.com/lgamorim/sqlbound/compare/v1.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/lgamorim/sqlbound/compare/v1.0.0-rc.2...HEAD
+[1.0.0-rc.2]: https://github.com/lgamorim/sqlbound/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/lgamorim/sqlbound/compare/v0.5.0...v1.0.0-rc.1
 [0.5.0]: https://github.com/lgamorim/sqlbound/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lgamorim/sqlbound/compare/v0.3.0...v0.4.0
