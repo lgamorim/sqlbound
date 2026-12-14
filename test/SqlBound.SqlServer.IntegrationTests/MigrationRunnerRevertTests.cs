@@ -105,17 +105,19 @@ public sealed class MigrationRunnerRevertTests(SqlServerFixture fixture)
     [Fact]
     public async Task Should_RevertPastTheConnectionsCommandTimeout_When_NoTimeoutIsGiven()
     {
-        await using (var reset = await ResetAsync("mrr_slow"))
-        {
-        }
-
-        var builder = new SqlConnectionStringBuilder(fixture.GetConnectionString()) { CommandTimeout = 1 };
-        await using var connection = new SqlConnection(builder.ConnectionString);
-        await connection.OpenAsync(Token);
         var migration = new Migration(
             20260712100000, "create_slow", "CREATE TABLE dbo.mrr_slow (id int);",
-            "WAITFOR DELAY '00:00:02'; DROP TABLE dbo.mrr_slow;", Checksum("s"));
-        await MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token);
+            "WAITFOR DELAY '00:00:06'; DROP TABLE dbo.mrr_slow;", Checksum("s"));
+        await using (var setup = await ResetAsync("mrr_slow"))
+        {
+            await MigrationRunner.RunAsync(setup, _ledger, [migration], _clock, Token);
+        }
+
+        // The ledger's own commands keep the connection's timeout, so it is long enough for them on a
+        // loaded runner; the down-script outlasts it, so it fails if the runner gives scripts that timeout.
+        var builder = new SqlConnectionStringBuilder(fixture.GetConnectionString()) { CommandTimeout = 5 };
+        await using var connection = new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(Token);
 
         var reverted = await MigrationRunner.RevertAsync(connection, _ledger, [migration], Token);
 
