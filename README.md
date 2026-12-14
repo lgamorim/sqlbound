@@ -15,7 +15,7 @@ reflection-free row materialization via a Roslyn incremental source generator, S
 migrations, and clean coexistence with [Dapper](https://github.com/DapperLib/Dapper) in the same
 project.
 
-Status: **v1.0.0-rc.1** — release candidate under review. Phases 1–5 (Bedrock, Codegen, Verification,
+Status: **v1.0.0-rc.2** — release candidate under review. Phases 1–5 (Bedrock, Codegen, Verification,
 Providers, Migrations & CLI) are complete, and Phase 6 (Ship — API freeze and the 1.0 release) is in
 progress; the stable `1.0.0` follows once the candidate is validated. See [Roadmap](#roadmap) and the
 [changelog](CHANGELOG.md).
@@ -159,7 +159,7 @@ minor version:
 | 3 — Verification | M7–M9 | Done (`v0.3.0`) |
 | 4 — Providers | M10–M12 | Done (`v0.4.0`) |
 | 5 — Migrations & CLI | M13–M15 | Done (`v0.5.0`) |
-| 6 — Ship | M16 | Release candidate (`v1.0.0-rc.1`) |
+| 6 — Ship | M16 | Release candidate (`v1.0.0-rc.2`) |
 
 ## License
 

@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-14
+
+Second release candidate for 1.0 (Phase 6). It lands what a retroactive
+review of the project's first 23 pull requests found must be fixed before a
+candidate has real consumers:
+
+- The verification analyzer reports in real builds, and `prepare` and the
+  analyzer agree on which queries exist and on their snapshot keys.
+- `prepare` against MySQL no longer runs the statements it describes.
+- `database create` and `drop` act only on what they name, and `drop` asks
+  first.
+- `FetchScalarAsync<T>` converts by fixed rules, and NULL binary parameters
+  are typed.
+- The migration engine:
+  - locks against concurrent runs, with no command timeout unless asked;
+  - lets a script opt out of its transaction;
+  - keeps a read-only, UTC ledger bounded by its schema;
+  - gives migration files one unambiguous version.
+
+Some changes break code, builds or files that worked with `1.0.0-rc.1`:
+
+- The entries under Changed.
+- Under Fixed:
+  - the analyzer now reports `SQLB101`–`SQLB111`, and the error-severity ones
+    fail a build that used to pass;
+  - snapshots prepared from CRLF text need `prepare` re-run once;
+  - `prepare` now stops with exit 1 on a query it cannot read, or on a
+    snapshot folder prepared for another provider, where it used to succeed;
+  - `SqlParameters.Items` can no longer be cast back to an array or list;
+  - `migrate status` and `migrate revert` on SQLite fail to connect when the
+    database file does not exist, where they used to create an empty one;
+  - `database create` and `drop` refuse an in-memory database, a non-empty
+    file that is not a SQLite database, and a SQL Server or PostgreSQL name
+    longer than the server can create;
+  - `MySqlQueryDescriber.DescribeAsync` throws `InvalidOperationException` on
+    a connection with a transaction in progress, and reports a describe error
+    for `IgnorePrepare=true` and for a `SELECT` that would write.
+- Under Added: a migration script whose first line names `sqlbound` and a
+  colon but is not the `-- sqlbound:no-transaction` header stops the
+  directory loading.
+
+The one entry under Removed, the macOS claim, changes nothing in the
+packages.
+
 ### Added
 
 - `MigrationState.OutOfOrder`: `migrate status` reports a migration that is
@@ -440,7 +484,8 @@ Phase 1 — Bedrock (M1–M3).
 - Solution skeleton and CI, the `System.Data.Common`-based execution core, and
   the Dapper-coexistence sample that doubles as a permanent CI regression test.
 
-[Unreleased]: https://github.com/lgamorim/sqlbound/compare/v1.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/lgamorim/sqlbound/compare/v1.0.0-rc.2...HEAD
+[1.0.0-rc.2]: https://github.com/lgamorim/sqlbound/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/lgamorim/sqlbound/compare/v0.5.0...v1.0.0-rc.1
 [0.5.0]: https://github.com/lgamorim/sqlbound/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lgamorim/sqlbound/compare/v0.3.0...v0.4.0
