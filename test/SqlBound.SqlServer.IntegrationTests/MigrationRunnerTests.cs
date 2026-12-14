@@ -108,10 +108,12 @@ public sealed class MigrationRunnerTests(SqlServerFixture fixture)
         {
         }
 
-        var builder = new SqlConnectionStringBuilder(fixture.GetConnectionString()) { CommandTimeout = 1 };
+        // The ledger's own commands keep the connection's timeout, so it is long enough for them on a
+        // loaded runner; the script outlasts it, so it fails if the runner gives scripts that timeout.
+        var builder = new SqlConnectionStringBuilder(fixture.GetConnectionString()) { CommandTimeout = 5 };
         await using var connection = new SqlConnection(builder.ConnectionString);
         await connection.OpenAsync(Token);
-        var migration = Migration(20260712100000, "slow", "WAITFOR DELAY '00:00:02';", "slow");
+        var migration = Migration(20260712100000, "slow", "WAITFOR DELAY '00:00:06';", "slow");
 
         var applied = await MigrationRunner.RunAsync(connection, _ledger, [migration], _clock, Token);
 
