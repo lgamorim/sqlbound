@@ -18,16 +18,30 @@ candidate has real consumers:
 - `prepare` against MySQL no longer runs the statements it describes.
 - `database create` and `drop` act only on what they name, and `drop` asks
   first.
-- `FetchScalarAsync<T>` converts by fixed rules, and NULL parameters are
-  typed.
+- `FetchScalarAsync<T>` converts by fixed rules, and NULL binary parameters
+  are typed.
 - The migration engine:
   - locks against concurrent runs, with no command timeout unless asked;
   - lets a script opt out of its transaction;
   - keeps a read-only, UTC ledger bounded by its schema;
   - gives migration files one unambiguous version.
 
-Several changes break code or files written for `1.0.0-rc.1`: they are listed
-under Changed and Removed.
+Some changes break code, builds or files that worked with `1.0.0-rc.1`:
+
+- The entries under Changed.
+- Under Fixed:
+  - the analyzer now reports `SQLB101`–`SQLB111`, and the error-severity ones
+    fail a build that used to pass;
+  - snapshots prepared from CRLF text need `prepare` re-run once;
+  - `prepare` now stops with exit 1 on a query it cannot read, or on a
+    snapshot folder prepared for another provider, where it used to succeed;
+  - `SqlParameters.Items` can no longer be cast back to an array or list.
+- Under Added: a migration script whose first line names `sqlbound` and a
+  colon but is not the `-- sqlbound:no-transaction` header stops the
+  directory loading.
+
+The one entry under Removed, the macOS claim, changes nothing in the
+packages.
 
 ### Added
 
